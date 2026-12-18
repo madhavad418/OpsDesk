@@ -1,0 +1,228 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  /* Segoe UI is the Windows system font — used as installed, never downloaded.
+     Other platforms fall back to their own system UI font. */
+  --font-sans: "Segoe UI", "Segoe UI Variable", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-geist-mono);
+  --font-heading: "Segoe UI", "Segoe UI Variable", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --animate-shimmer-slide: shimmer-slide var(--speed) ease-in-out infinite alternate;
+  --animate-spin-around: spin-around calc(var(--speed) * 2) infinite linear;
+  --animate-shiny-text: shiny-text 8s infinite;
+  @keyframes shimmer-slide {
+  to {
+    transform: translate(calc(100cqw - 100%), 0);
+    }
+  }
+  @keyframes spin-around {
+  0% {
+    transform: translateZ(0) rotate(0);
+    }
+  15%, 35% {
+    transform: translateZ(0) rotate(90deg);
+    }
+  65%, 85% {
+    transform: translateZ(0) rotate(270deg);
+    }
+  100% {
+    transform: translateZ(0) rotate(360deg);
+    }
+  }
+  @keyframes shiny-text {
+  0%, 90%, 100% {
+    background-position: calc(-100% - var(--shiny-width)) 0;
+    }
+  30%, 60% {
+    background-position: calc(100% + var(--shiny-width)) 0;
+    }
+  }
+}
+
+/* JSAN Consulting brand theme — primary blue sampled from the JSAN logo (#03548B) */
+:root {
+  --background: #f5f8fa;
+  --foreground: #0c1c28;
+  --card: #ffffff;
+  --card-foreground: #0c1c28;
+  --popover: #ffffff;
+  --popover-foreground: #0c1c28;
+  --primary: #03548b;
+  --primary-foreground: #ffffff;
+  --secondary: #e8f0f7;
+  --secondary-foreground: #073b5e;
+  --muted: #eef2f6;
+  --muted-foreground: #5b6b78;
+  --accent: #e3eef6;
+  --accent-foreground: #073b5e;
+  --destructive: #dc2626;
+  --border: #e2e8f0;
+  --input: #cbd5e1;
+  --ring: #03548b;
+  --chart-1: #03548b;
+  --chart-2: #2e86c1;
+  --chart-3: #7fb3d8;
+  --chart-4: #16a34a;
+  --chart-5: #d97706;
+  --radius: 0.625rem;
+  /* White sidebar: slate text, brand-blue active item. */
+  --sidebar: #ffffff;
+  --sidebar-foreground: #334155;
+  --sidebar-muted: #64748b;
+  --sidebar-primary: #03548b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8f1f8;
+  --sidebar-accent-foreground: #03548b;
+  --sidebar-hover: #f1f5f9;
+  --sidebar-heading: #0f172a;
+  --sidebar-border: #e2e8f0;
+  --sidebar-ring: #2e86c1;
+}
+
+.dark {
+  --background: #0a1620;
+  --foreground: #e6eef4;
+  --card: #102331;
+  --card-foreground: #e6eef4;
+  --popover: #102331;
+  --popover-foreground: #e6eef4;
+  --primary: #3e97d6;
+  --primary-foreground: #04121d;
+  --secondary: #16303f;
+  --secondary-foreground: #cfe3f1;
+  --muted: #142836;
+  --muted-foreground: #8ba3b3;
+  --accent: #16303f;
+  --accent-foreground: #cfe3f1;
+  --destructive: #ef4444;
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.16);
+  --ring: #3e97d6;
+  --chart-1: #3e97d6;
+  --chart-2: #7fb3d8;
+  --chart-3: #2e86c1;
+  --chart-4: #34d399;
+  --chart-5: #fbbf24;
+  --sidebar: #0d1b26;
+  --sidebar-foreground: #cbd5e1;
+  --sidebar-muted: #8a9bb0;
+  --sidebar-primary: #3e97d6;
+  --sidebar-primary-foreground: #04121d;
+  --sidebar-accent: rgba(62, 151, 214, 0.16);
+  --sidebar-accent-foreground: #e2eef8;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-heading: #f1f5f9;
+  --sidebar-border: rgba(255, 255, 255, 0.09);
+  --sidebar-ring: #3e97d6;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  html {
+    @apply font-sans;
+    scrollbar-gutter: stable;
+  }
+}
+
+/* thin, brand-tinted scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted-foreground) 35%, transparent);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+}
+
+/* smooth micro-interactions for interactive surfaces */
+@media (prefers-reduced-motion: no-preference) {
+  .hover-lift {
+    transition: transform 180ms ease, box-shadow 180ms ease;
+  }
+  .hover-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--primary) 25%, transparent);
+  }
+  .press-scale {
+    transition: transform 120ms ease;
+  }
+  .press-scale:active {
+    transform: scale(0.97);
+  }
+}
+
+/* mobile: comfortable tap targets in tables */
+@media (max-width: 640px) {
+  table {
+    font-size: 0.8125rem;
+  }
+}
+/* Indeterminate top loading bar — components/shared/fetch-progress.tsx */
+@keyframes fetch-progress-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+.fetch-progress-bar { animation: fetch-progress-slide 1.1s ease-in-out infinite; }
+@keyframes fetch-progress-in { from { opacity: 0; } to { opacity: 1; } }
+.fetch-progress { opacity: 0; animation: fetch-progress-in 0.2s ease-out 0.15s forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .fetch-progress-bar { animation: none; width: 100%; opacity: 0.6; }
+}
+
+/* Dashboard: ⓘ hints recede until their card is hovered or the hint is focused. */
+.calm-hints button[aria-label^="What does"] { opacity: 0.35; transition: opacity 0.15s; }
+.calm-hints [data-slot="card"]:hover button[aria-label^="What does"],
+.calm-hints button[aria-label^="What does"]:focus-visible,
+.calm-hints button[aria-label^="What does"][data-state="open"] { opacity: 1; }

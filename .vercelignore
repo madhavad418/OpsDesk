@@ -1,0 +1,4 @@
+*.rar
+
+# local probes and one-off scripts
+*-tmp.*

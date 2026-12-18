@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js build output
+.next/
+out/
+build/
+next-env.d.ts
+*.tsbuildinfo
+
+# secrets — set these in Railway's Variables tab, never commit them
+.env
+.env*.local
+.env.staging
+.env.production
+
+# logs and OS files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+.DS_Store
+Thumbs.db
+
+# local tooling
+.vercel
+.claude/settings.local.json
+coverage/
