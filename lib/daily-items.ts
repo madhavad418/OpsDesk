@@ -18,6 +18,8 @@ const item = new Schema(
     hrBy: String,
     archived: { type: Boolean, default: false },
     votes: { type: Map, of: String, default: {} },
+    // Documents the worker attached to this request (driver portal).
+    documents: { type: [{ id: Schema.Types.ObjectId, title: String, _id: false }], default: [] },
     history: [{ actor: String, action: String, note: String, at: Date }],
   },
   { timestamps: true, optimisticConcurrency: true },

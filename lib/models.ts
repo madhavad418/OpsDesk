@@ -257,6 +257,8 @@ export interface IAttendance {
   driverProof?: Types.ObjectId;
   driverProofAt?: Date;
   breathRequestedAt?: Date;
+  /** Alertmeter result as reported by the driver with their photo (staff record the checked result in alertMeter). */
+  driverAlertMeter?: "pass" | "fail";
   _id: Types.ObjectId;
   projectId: Types.ObjectId;
   employeeId: Types.ObjectId;
@@ -316,6 +318,7 @@ const AttendanceSchema = new Schema<IAttendance>(
     driverProof: Schema.Types.ObjectId,
     driverProofAt: Date,
     breathRequestedAt: Date,
+    driverAlertMeter: String,
     projectId: { type: Schema.Types.ObjectId, ref: "Project", required: true },
     employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
     date: { type: String, required: true },

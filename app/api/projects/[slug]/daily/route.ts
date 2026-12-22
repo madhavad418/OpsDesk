@@ -16,11 +16,14 @@ import { driverDay } from "@/lib/driver-day";
 import { DailyItem, ShiftConfirmation } from "@/lib/daily-items";
 import { addDays } from "@/lib/compliance";
 import { logAudit } from "@/lib/audit";
-import { topics, broadcast, insideDepot, mayReview, projectClock, rosterChange } from "@/lib/daily-rules";
+import { topics, broadcast, depotCheck, depotRefusal, mayReview, projectClock, rosterChange } from "@/lib/daily-rules";
+import { NextResponse } from "next/server";
+import { notifyStaff } from "@/lib/notify";
 import { deriveAttendanceStatus, workedHours, parseShiftRange } from "@/lib/shift";
 import { syncTeamShiftsFromAttendance } from "@/lib/team-shift-sync";
 import { nativeMode } from "@/lib/native-mode";
 import { runAtomic } from "@/lib/atomic";
+import { portalWeeks, portalMonth, portalTeam, vacationSummary, leaveCategoriesFor, myLeaves, scheduleChanges, acknowledgeSchedule } from "@/lib/driver-portal-data";
 
 type Context = { params: Promise<{ slug: string }> };
 const id = z.string().regex(/^[a-f\d]{24}$/i);
@@ -66,6 +69,12 @@ async function scope(req: Request, ctx: Context) {
 export const GET = withApi(async (req: Request, ctx: Context) => {
   const { project, projectId, employee, user, rights, date } = await scope(req, ctx);
   const employeeId = employee?._id;
+  // Driver portal month calendar: ?employee=…&month=YYYY-MM
+  const month = new URL(req.url).searchParams.get("month");
+  if (employee && month) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return jsonError(400, "Invalid month");
+    return Response.json({ month, today: date, days: await portalMonth(employee, projectId, month) });
+  }
   const view = rights.manage || rights.hr || rights.ops;
   const previous = addDays(date, -1);
   const [staff, marks, days, items, leaves, approvedDays, confirmations, crew] = await Promise.all([
@@ -82,7 +91,7 @@ export const GET = withApi(async (req: Request, ctx: Context) => {
           ...(employeeId ? { employeeId } : {}),
         })
           .select(
-            "employeeId date status checkIn checkOut approvalStatus source shift shiftHours driverProofAt breathRequestedAt alertMeter breathalyzerValue" +
+            "employeeId date status checkIn checkOut approvalStatus source shift shiftHours driverProofAt breathRequestedAt alertMeter breathalyzerValue driverAlertMeter" +
               (employee || rights.documents ? " driverProof" : ""),
           )
           .sort({ date: -1 })
@@ -135,6 +144,21 @@ export const GET = withApi(async (req: Request, ctx: Context) => {
           .lean()
       : null,
   ]);
+  // Extra views for the driver portal (/checkin), worker requests only.
+  const portal = employee
+    ? await Promise.all([
+        portalWeeks(employee, projectId, date),
+        portalTeam(employee, projectId, date),
+        vacationSummary(employee, projectId, Number(date.slice(0, 4))),
+        leaveCategoriesFor(projectId),
+        myLeaves(employee, projectId, date),
+      ]).then(async ([weeks, shiftTeam, vacation, leaveCategories, leaveRequests]) => ({
+        weeks, shiftTeam, vacation, leaveCategories, leaveRequests,
+        changes: await scheduleChanges(employee, weeks, date),
+        templates: project.shiftTemplates ?? [],
+        profile: { name: employee.name, jobRole: employee.jobRole, shift: employee.shiftTiming, ldap: employee.ldap },
+      }))
+    : null;
   const teammates = crew
     ? await Employee.find({ projectId, _id: { $in: crew.crew.map((c) => c.employeeId) } })
         .select("name jobRole")
@@ -172,6 +196,7 @@ export const GET = withApi(async (req: Request, ctx: Context) => {
         }
       : null,
     native: nativeMode(project.slug),
+    portal,
     depot: rights.settings ? project.depot : undefined,
     fenced: !!project.depot,
     leaves: leaves.map((l) => ({
@@ -207,6 +232,8 @@ export const GET = withApi(async (req: Request, ctx: Context) => {
         yes: values.filter((v) => v === "Yes").length,
         no: values.filter((v) => v === "No").length,
         history: i.history,
+        createdAt: (i as unknown as { createdAt?: Date }).createdAt,
+        documents: (i.documents ?? []).map((d) => ({ id: String(d.id), title: d.title })),
         review: mayReview(
           i.stage,
           user.id,
@@ -226,6 +253,7 @@ const schema = z.object({
     "in",
     "out",
     "confirm",
+    "ackSchedule",
     "alertProof",
     "breathRequest",
     "reviewSafety",
@@ -245,6 +273,8 @@ const schema = z.object({
     "apply",
     "clearLeave",
     "rejectLeave",
+    "locate",
+    "attach",
   ]),
   id: id.optional(),
   alertMeter: z.enum(["pass", "fail"]).optional(),
@@ -285,8 +315,13 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
       action: "daily." + action,
       summary,
     });
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, id: entityId });
   };
+  // Bell alerts for staff. Only for what a worker does (staff actions don't
+  // ping staff); the worker sees staff decisions in their own portal.
+  const DESK = `/p/${project.slug}/daily-check`;
+  const HANDLERS = ["manage:daily", "review:hr", "review:operations"];
+  const alert = (perms: string[], text: string, href = DESK) => notifyStaff(projectId, perms, text, href, user.id);
   if (action === "reviewSafety") {
     if (!rights.markSafety || !b.employeeId || !b.date || !b.alertMeter || b.breathalyzerValue == null)
       return denied();
@@ -360,7 +395,7 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
       if (!proof) return jsonError(400, "Upload a new Alertmeter image for this shift.");
       const saved = await Attendance.updateOne(
         { ...filter, driverProof: null },
-        { $set: { driverProof: proof._id, driverProofAt: new Date() } },
+        { $set: { driverProof: proof._id, driverProofAt: new Date(), ...(b.alertMeter ? { driverAlertMeter: b.alertMeter } : {}) } },
       );
       if (!saved.modifiedCount) return conflict();
     } else {
@@ -371,11 +406,28 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
       );
       if (!saved.modifiedCount) return conflict();
     }
+    await alert(["manage:attendance"], action === "alertProof"
+      ? `📷 ${employee.name} sent the Alertmeter photo · ${b.date}`
+      : `🌬️ ${employee.name} is waiting for a breathalyzer test · ${b.date}`);
     return done(
       mark.id,
       action === "alertProof" ? "Alertmeter evidence submitted" : "Breathalyzer check requested",
       "attendance",
     );
+  }
+  if (action === "ackSchedule") {
+    if (!employee) return denied();
+    await acknowledgeSchedule(employee, await portalWeeks(employee, projectId, date), date);
+    return Response.json({ ok: true });
+  }
+  if (action === "locate") {
+    // "Test my location": tells the driver whether a check-in here would be
+    // accepted. Nothing is stored.
+    if (!employee) return denied();
+    const p = b.position;
+    if (!project.depot) return Response.json({ fenced: false, inside: true });
+    if (!p) return jsonError(400, "Location unavailable");
+    return Response.json({ fenced: true, ...depotCheck(project.depot, p) });
   }
   if (action === "depot") {
     if (!rights.settings || !b.site) return denied();
@@ -385,8 +437,11 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
   if (action === "in" || action === "out") {
     if (!employee || !nativeMode(project.slug)) return denied();
     const p = b.position;
-    if (project.depot && (!p || !insideDepot(project.depot, p.lat, p.lng, p.accuracy)))
-      return jsonError(400, "Location is outside the depot or too imprecise. Retry at the depot.");
+    if (project.depot) {
+      if (!p) return jsonError(400, "Your location is needed to check in. Allow location for this site and try again.");
+      const where = depotCheck(project.depot, p);
+      if (!where.inside) return NextResponse.json({ error: depotRefusal(where), location: where }, { status: 400 });
+    }
     const employeeId = employee._id;
     async function syncCrew(day: string) {
       const entries = await Attendance.find({
@@ -428,10 +483,13 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
           endDate: { $gte: date },
         }),
       ]);
-      const weekly = employee.weeklyPattern?.[(new Date(date).getUTCDay() + 6) % 7];
-      if (existing || leave || (day ? day.kind !== "work" : weekly === "WO"))
-        return jsonError(409, "Already marked or off duty. Ask your lead to review attendance.");
-      const shift = driverDay(date, employee, day).shift;
+      // A driver called in on a scheduled day off may still check in (it is
+      // reviewed like any portal mark); leave and sick days stay blocked.
+      if (existing) return jsonError(409, "You are already marked for today. Ask your lead to review attendance.");
+      if (leave || day?.kind === "vacation" || day?.kind === "sick")
+        return jsonError(409, "You are on leave today. Ask your lead if you are working.");
+      const planned = driverDay(date, employee, day);
+      const shift = planned.working && parseShiftRange(planned.shift) ? planned.shift : employee.shiftTiming || planned.shift;
       try {
         const mark = await Attendance.create({
           projectId,
@@ -502,6 +560,12 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
           : { status: "rejected", decidedBy: actor, decidedAt: new Date(), decisionNote: text },
     });
     if (!result.modifiedCount) return conflict();
+    if (action === "clearLeave") {
+      const who = await Employee.findById(leave.employeeId).select("name").lean();
+      await alert(["review:operations"],
+        `🏖️ HR checked ${who?.name ?? "a worker"}'s ${leave.categoryName ?? "leave"} (${leave.startDate} → ${leave.endDate}) — needs Operations`,
+        `/p/${project.slug}/leave`);
+    }
     return done(
       b.id,
       action === "clearLeave" ? "HR cleared leave for Operations" : "HR declined leave",
@@ -542,6 +606,10 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
       stage: shared || kind === "Document" ? "Open" : "HR",
       history: [event],
     });
+    if (employee && !shared)
+      await alert(kind === "Issue" ? ["manage:daily", "review:hr"] : ["review:hr"], kind === "Issue"
+        ? `🚨 ${employee.name} reported an issue · ${b.date}: ${text.slice(0, 80)}`
+        : `📨 New ${kind} request from ${employee.name} · ${b.date}`);
     return done(row.id, "Created " + kind + " for " + b.date);
   }
   if (!b.id) return jsonError(400, "Missing request");
@@ -576,6 +644,18 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
       if (!rights.archive) return denied();
       row.archived = action === "archive";
       break;
+    case "attach": {
+      // The worker adds a document to their own open request.
+      if (!employee || !own || shared || !active || !b.documentId) return denied();
+      const doc = await DocumentModel.findOne({
+        _id: b.documentId, projectId, employeeId: employee._id, uploadedBy: actor, deletedAt: null,
+      }).select("title");
+      if (!doc) return jsonError(400, "Upload the document first");
+      if (row.documents.some((d) => String(d.id) === String(doc._id))) return conflict();
+      row.documents.push({ id: doc._id, title: doc.title });
+      event.note = "Document added · " + doc.title;
+      break;
+    }
     case "selectVolunteer":
       if (
         !rights.manage ||
@@ -708,5 +788,14 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
     if ((e as Error).name === "VersionError") return conflict();
     throw e;
   }
+  const who = own ? employee!.name : null;
+  if (action === "approve" && row.stage === "Operations")
+    await alert(["review:operations"], `✅ HR checked a ${row.kind} request · ${row.date} — needs Operations`);
+  else if (who && action === "changeRequest")
+    await alert(["review:hr"], `🔁 ${who} asked to change or cancel their ${row.kind} request · ${row.date}`);
+  else if (who && action === "reply")
+    await alert(HANDLERS, `💬 ${who} replied on their ${row.kind} request · ${row.date}`);
+  else if (who && action === "attach")
+    await alert(HANDLERS, `📎 ${who} added a document to their ${row.kind} request · ${row.date}`);
   return done(row.id, action + " · " + row.kind + " · " + row.date);
 });

@@ -28,6 +28,38 @@ export function insideDepot(
     Math.cos(lat * rad) * Math.cos(site.lat * rad) * Math.sin(((lng - site.lng) * rad) / 2) ** 2;
   return accuracy <= site.radius && 12742000 * Math.asin(Math.sqrt(Math.min(1, h))) <= site.radius;
 }
+const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+/** Where a driver stands relative to the depot: metres away, whether a
+ *  check-in is accepted, how far to walk and in which direction. */
+export function depotCheck(
+  site: { lat: number; lng: number; radius: number },
+  p: { lat: number; lng: number; accuracy: number },
+) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((site.lat - p.lat) * rad) / 2) ** 2 +
+    Math.cos(p.lat * rad) * Math.cos(site.lat * rad) * Math.sin(((site.lng - p.lng) * rad) / 2) ** 2;
+  const distance = Math.round(12742000 * Math.asin(Math.sqrt(Math.min(1, h))));
+  const y = Math.sin((site.lng - p.lng) * rad) * Math.cos(site.lat * rad);
+  const x = Math.cos(p.lat * rad) * Math.sin(site.lat * rad) -
+    Math.sin(p.lat * rad) * Math.cos(site.lat * rad) * Math.cos((site.lng - p.lng) * rad);
+  const bearing = (Math.atan2(y, x) / rad + 360) % 360;
+  const accuracy = Math.round(p.accuracy);
+  const imprecise = accuracy > site.radius;
+  return {
+    distance, accuracy, radius: site.radius, imprecise,
+    inside: !imprecise && distance <= site.radius,
+    move: Math.max(0, distance - site.radius),
+    direction: COMPASS[Math.round(bearing / 45) % 8],
+    depot: { lat: site.lat, lng: site.lng },
+  };
+}
+/** One-line reason a check-in was refused, for the driver. */
+export function depotRefusal(c: ReturnType<typeof depotCheck>) {
+  return c.imprecise
+    ? `Your location is only accurate to ${c.accuracy} m; it must be ${c.radius} m or better. Turn on precise location, go outdoors and try again.`
+    : `You are ${c.distance} m from the depot. Check-in only works within ${c.radius} m — move about ${c.move} m ${c.direction} towards the depot and try again.`;
+}
 export function mayReview(
   stage: string,
   actor: string,

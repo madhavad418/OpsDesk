@@ -43,3 +43,26 @@ export async function notifyUsers(
     console.error("[notify] failed to write notifications:", err);
   }
 }
+
+/** Project members whose role carries any of these permissions (per the
+ *  dynamic RBAC matrix). Falls back to active global admins when nobody on
+ *  the project holds them, so a request never goes unseen. */
+export async function staffWith(projectId: Types.ObjectId, perms: string[]): Promise<string[]> {
+  await dbConnect();
+  const { matrix } = await getEffectiveMatrix();
+  const roles = PROJECT_ROLES.filter((r) => perms.some((p) => (matrix[r] as string[]).includes(p)));
+  const memberIds = await Membership.find({ projectId, role: { $in: roles } }).distinct("userId");
+  if (memberIds.length) return [...new Set(memberIds.map(String))];
+  return (await User.find({ globalRole: "ADMIN", status: "active" }).distinct("_id")).map(String);
+}
+
+/** Bell notification to everyone holding one of `perms` on the project. Never throws. */
+export async function notifyStaff(
+  projectId: Types.ObjectId, perms: string[], text: string, href: string, excludeUserId?: string,
+): Promise<void> {
+  try {
+    await notifyUsers(await staffWith(projectId, perms), text, href, { projectId, excludeUserId });
+  } catch (err) {
+    console.error("[notify] staff lookup failed:", err);
+  }
+}

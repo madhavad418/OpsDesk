@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { notifyStaff } from "@/lib/notify";
 import { Types } from "mongoose";
-import { getOwnEmployees, requireOwnEmployee } from "@/lib/authz";
+import { getOwnEmployees } from "@/lib/authz";
+import { requireSelf } from "@/lib/driver-auth";
 import { withApi, parseBody, jsonError, clientIp } from "@/lib/api-helpers";
 import { myLeaveSchema } from "@/lib/validators";
-import { LeaveRequest, LeaveCategory, DocumentModel } from "@/lib/models";
+import { LeaveRequest, LeaveCategory, DocumentModel, Project } from "@/lib/models";
 import { diffDays } from "@/lib/compliance";
 import { computeLeaveBalance } from "@/lib/leave-balance";
 import { logAudit } from "@/lib/audit";
@@ -12,14 +14,16 @@ import { logAudit } from "@/lib/audit";
 export const POST = withApi(async (req: Request) => {
   const body = await parseBody(req, myLeaveSchema);
 
-  const { employees } = await getOwnEmployees();
-  if (!employees.length) return jsonError(403, "No employee record linked to your account");
-
-  // With one linked record it is implicit; with several the driver picks which one.
-  const target = body.employeeId
-    ? (await requireOwnEmployee(body.employeeId)).employee
-    : employees[0];
-  const { user } = await requireOwnEmployee(target._id.toString());
+  // The driver portal (/checkin) always names its record; a staff login with
+  // one linked record may leave it implicit.
+  let target;
+  if (body.employeeId) target = (await requireSelf(body.employeeId)).employee;
+  else {
+    const { employees } = await getOwnEmployees();
+    if (!employees.length) return jsonError(403, "No employee record linked to your account");
+    target = employees[0];
+  }
+  const { user } = await requireSelf(target._id.toString());
 
   if (body.endDate < body.startDate) return jsonError(400, "End date is before start date");
   const days = diffDays(body.endDate, body.startDate) + 1;
@@ -70,5 +74,10 @@ export const POST = withApi(async (req: Request) => {
     summary: `${target.name} requested ${category.name} leave ${body.startDate} → ${body.endDate}`,
     ip: clientIp(req),
   });
+  const project = await Project.findById(target.projectId).select("slug").lean();
+  if (project)
+    await notifyStaff(target.projectId, ["review:hr"],
+      `🏖️ New ${category.name} request from ${target.name} · ${body.startDate} → ${body.endDate} — needs HR check`,
+      `/p/${project.slug}/daily-check`, user.id);
   return NextResponse.json({ id: leave._id.toString() }, { status: 201 });
 });

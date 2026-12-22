@@ -158,6 +158,7 @@ function setup() {
       },
     },
     "@/lib/atomic": { runAtomic: async (work) => work() },
+    "@/lib/notify": { notifyStaff: async () => {} },
     "@/lib/team-shift-sync": { syncTeamShiftsFromAttendance: async () => {} },
     "@/lib/audit": { logAudit: async (entry) => audits.push(entry) },
     "@/lib/compliance": {
