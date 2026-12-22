@@ -1,6 +1,7 @@
 "use client";
 
-import { apiSend, apiUpload } from "@/hooks/use-api";
+import { apiSend } from "@/hooks/use-api";
+import { shrinkPhoto, shrinkToFit } from "@/lib/shrink";
 
 /* Types and helpers shared by the driver portal tabs (/checkin). */
 
@@ -13,6 +14,7 @@ export type Mark = {
   date: string; status: string; checkIn?: string; checkOut?: string; shift?: string; approvalStatus: string;
   source?: string; driverProof?: string; driverProofAt?: string; breathRequestedAt?: string;
   alertMeter?: string; breathalyzerValue?: number; driverAlertMeter?: string;
+  checkInOffsetMinutes?: number; checkInReason?: string; earlyCheckOutWorkedMinutes?: number; earlyCheckOutReason?: string;
 };
 export type Item = {
   id: string; version: number; kind: string; date: string; endDate?: string; text: string; shift?: string;
@@ -91,13 +93,96 @@ export const eyebrow = "text-[11px] font-bold uppercase tracking-[0.12em] text-p
 export async function send(ctx: Pick<Ctx, "slug" | "employeeId">, action: string, body: Record<string, unknown> = {}) {
   return apiSend(`/api/projects/${ctx.slug}/daily?employee=${ctx.employeeId}`, "POST", { action, ...body });
 }
-export async function uploadDoc(employeeId: string, file: File, title: string) {
+/** The server wants a reason before it saves (late / early check-in,
+ *  check-out before 8 hours). `detail` carries the minutes to show. */
+export type ReasonDetail = {
+  error: string; need: "checkInReason" | "earlyCheckOutReason";
+  kind?: "late" | "early"; minutes?: number; shift?: string; time?: string;
+  workedMinutes?: number; remainingMinutes?: number; checkIn?: string;
+};
+export class NeedReason extends Error {
+  constructor(public detail: ReasonDetail) { super(detail.error); }
+}
+/** Like send(), but a 428 "reason needed" answer throws NeedReason. */
+export async function sendPunch(ctx: Pick<Ctx, "slug" | "employeeId">, action: "in" | "out", body: Record<string, unknown>) {
+  const res = await fetch(`/api/projects/${ctx.slug}/daily?employee=${ctx.employeeId}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (res.status === 428 && json.need) throw new NeedReason(json as ReasonDetail);
+  if (!res.ok) throw new Error(json.error ?? `Request failed (${res.status})`);
+  return json as Record<string, unknown>;
+}
+export const fmtMin = (m: number) => {
+  const a = Math.abs(Math.round(m)), h = Math.floor(a / 60), r = a % 60;
+  return h ? `${h} h ${String(r).padStart(2, "0")} min` : `${r} min`;
+};
+/** Where an upload is: shrinking the photo, sending bytes, or the server saving it. */
+export type UploadStage =
+  | { phase: "preparing" }
+  | { phase: "uploading"; loaded: number; total: number }
+  | { phase: "saving" };
+
+/** Multipart POST with upload progress (fetch can't report it, XHR can). */
+function postWithProgress(url: string, form: FormData, onProgress?: (s: UploadStage) => void) {
+  return new Promise<Record<string, unknown>>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.responseType = "json";
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      onProgress?.(e.loaded >= e.total ? { phase: "saving" } : { phase: "uploading", loaded: e.loaded, total: e.total });
+    };
+    xhr.upload.onload = () => onProgress?.({ phase: "saving" });
+    xhr.onload = () => {
+      const json = (xhr.response ?? {}) as Record<string, unknown>;
+      if (xhr.status >= 200 && xhr.status < 300) resolve(json);
+      else reject(new Error((json.error as string) ?? `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error("The upload was interrupted. Check your signal and try again."));
+    xhr.ontimeout = () => reject(new Error("The upload took too long. Check your signal and try again."));
+    xhr.timeout = 120_000;
+    xhr.send(form);
+  });
+}
+
+/** Every portal upload goes through here: photos are resized on the phone
+ *  (see shrinkPhoto) and anything over the 10 MB limit is squeezed to fit,
+ *  so drivers' photos don't fill the database. `onProgress` drives the bar. */
+export async function uploadDoc(employeeId: string, file: File, title: string, onProgress?: (s: UploadStage) => void) {
+  onProgress?.({ phase: "preparing" });
+  const photo = await shrinkPhoto(file);
+  const fitted = await shrinkToFit(photo, 10 * 1024 * 1024);
+  if (!fitted) throw new Error("This file is too large (over 10 MB). Choose a smaller one.");
   const form = new FormData();
   form.set("employeeId", employeeId);
   form.set("title", title);
-  form.set("file", file);
-  const r = await apiUpload("/api/me/documents", form);
+  form.set("file", fitted);
+  onProgress?.({ phase: "uploading", loaded: 0, total: fitted.size });
+  const r = await postWithProgress("/api/me/documents", form, onProgress);
   return String(r.id);
+}
+
+const kb = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+/** Progress bar for an upload in progress (null hides it). */
+export function UploadProgress({ stage, label = "file" }: { stage: UploadStage | null; label?: string }) {
+  if (!stage) return null;
+  const pct = stage.phase === "preparing" ? 3 : stage.phase === "saving" ? 100 : Math.round((stage.loaded / Math.max(1, stage.total)) * 100);
+  const text = stage.phase === "preparing" ? `Preparing ${label}…`
+    : stage.phase === "saving" ? "Saving…"
+    : `Uploading ${pct}% · ${kb(stage.loaded)} of ${kb(stage.total)}`;
+  return (
+    <div className="space-y-1" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={text}>
+      <div className="flex justify-between text-xs font-medium text-muted-foreground">
+        <span>{text}</span>
+        {stage.phase === "uploading" ? <span className="tabular-nums">{pct}%</span> : null}
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted">
+        <div className={`h-full rounded-full bg-primary transition-[width] duration-300 ${stage.phase !== "uploading" ? "animate-pulse" : ""}`}
+          style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
 }
 export const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
 

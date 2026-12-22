@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  Bell, AlertTriangle, Clock, Info, CheckCircle2, MessageSquare,
+  Bell, AlertTriangle, Clock, Info, CheckCircle2, MessageSquare, CheckCheck, Trash2, X,
 } from "lucide-react";
 import {
   Popover, PopoverContent, PopoverTrigger,
@@ -20,6 +20,9 @@ interface AlertItem {
   detail: string;
   href: string;
 }
+
+const HIDE_KEY = "opsdesk:hidden-alerts";
+const HIDE_MS = 24 * 60 * 60 * 1000;
 
 interface Notif { id: string; text: string; href: string; read: boolean; createdAt: string }
 
@@ -62,24 +65,56 @@ export function NotificationBell({ alertsEndpoint }: { alertsEndpoint?: string }
     };
   }, [alertsEndpoint]);
 
-  const alertCount = alerts?.count ?? 0;
-  const urgent = alerts?.urgent ?? 0;
+  // Live alerts can't be deleted (they come from the data), so "Clear all"
+  // hides the current ones in this browser for a day. One that changes
+  // severity, or a new one, shows again straight away.
+  // Alerts load after mount, so reading storage up front can't change the
+  // server-rendered markup.
+  const [hidden, setHidden] = useState<Record<string, number>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = JSON.parse(localStorage.getItem(HIDE_KEY) ?? "{}") as Record<string, number>;
+      return Object.fromEntries(Object.entries(raw).filter(([, at]) => Date.now() - at < HIDE_MS));
+    } catch { return {}; }
+  });
+  const alertKey = (a: AlertItem) => `${a.id}|${a.severity}`;
+  const visibleAlerts = (alerts?.items ?? []).filter((a) => !hidden[alertKey(a)]);
+  const hiddenCount = (alerts?.items.length ?? 0) - visibleAlerts.length;
+
+  const alertCount = Math.max(0, (alerts?.count ?? 0) - hiddenCount);
+  const urgent = visibleAlerts.filter((a) => a.severity === "overdue").length && (alerts?.urgent ?? 0);
   const unread = notifs?.unread ?? 0;
   const badge = alertCount + unread;
 
-  function onOpenChange(o: boolean) {
-    setOpen(o);
-    if (o && unread > 0) {
-      void fetch("/api/notifications", { method: "POST" }).then(() =>
-        setNotifs((n) => n ? { ...n, unread: 0 } : n)
-      );
-    }
+  async function markRead(id?: string) {
+    setNotifs((n) => n && {
+      unread: id ? Math.max(0, n.unread - (n.items.some((i) => i.id === id && !i.read) ? 1 : 0)) : 0,
+      items: n.items.map((i) => (!id || i.id === id ? { ...i, read: true } : i)),
+    });
+    await fetch("/api/notifications", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(id ? { id } : {}),
+    }).catch(() => {});
+  }
+  async function remove(id: string) {
+    setNotifs((n) => n && {
+      unread: Math.max(0, n.unread - (n.items.some((i) => i.id === id && !i.read) ? 1 : 0)),
+      items: n.items.filter((i) => i.id !== id),
+    });
+    await fetch(`/api/notifications?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+  }
+  async function clearAll() {
+    const next = { ...hidden };
+    for (const a of alerts?.items ?? []) next[alertKey(a)] = Date.now();
+    setHidden(next);
+    localStorage.setItem(HIDE_KEY, JSON.stringify(next));
+    setNotifs({ unread: 0, items: [] });
+    await fetch("/api/notifications", { method: "DELETE" }).catch(() => {});
   }
 
-  const hasAnything = (notifs?.items.length ?? 0) > 0 || (alerts?.items.length ?? 0) > 0;
+  const hasAnything = (notifs?.items.length ?? 0) > 0 || visibleAlerts.length > 0;
 
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications${badge ? `, ${badge} active` : ""}`}>
           <Bell className="size-[18px]" />
@@ -96,9 +131,23 @@ export function NotificationBell({ alertsEndpoint }: { alertsEndpoint?: string }
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-0">
-        <div className="flex items-center justify-between border-b px-3.5 py-2.5">
-          <span className="text-sm font-bold">Notifications</span>
-          {urgent > 0 ? <Badge variant="destructive">{urgent} urgent</Badge> : null}
+        <div className="flex items-center justify-between gap-2 border-b px-3.5 py-2.5">
+          <span className="flex items-center gap-2 text-sm font-bold">
+            Notifications
+            {urgent > 0 ? <Badge variant="destructive">{urgent} urgent</Badge> : null}
+          </span>
+          {hasAnything ? (
+            <span className="flex items-center gap-1">
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={!unread} onClick={() => markRead()}
+                title="Mark all as read">
+                <CheckCheck className="size-3.5" /> Mark all read
+              </Button>
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-red-600 hover:text-red-700" onClick={clearAll}
+                title="Remove all notifications">
+                <Trash2 className="size-3.5" /> Clear all
+              </Button>
+            </span>
+          ) : null}
         </div>
         <div className="max-h-96 overflow-y-auto">
           {!hasAnything ? (
@@ -109,23 +158,27 @@ export function NotificationBell({ alertsEndpoint }: { alertsEndpoint?: string }
           ) : (
             <>
               {(notifs?.items ?? []).map((n) => (
-                <Link
-                  key={n.id}
-                  href={n.href}
-                  onClick={() => setOpen(false)}
-                  className={cn(
-                    "flex items-start gap-2.5 border-b px-3.5 py-2.5 text-sm transition-colors hover:bg-accent",
-                    !n.read && "bg-primary/5"
-                  )}
-                >
-                  <MessageSquare className="mt-0.5 size-4 shrink-0 text-primary" />
-                  <span className="min-w-0">
-                    <span className={cn("block", !n.read && "font-medium")}>{n.text}</span>
-                    <span className="block text-xs text-muted-foreground">{fmtDateTime(n.createdAt)}</span>
-                  </span>
-                </Link>
+                <div key={n.id} className={cn("group relative border-b transition-colors hover:bg-accent", !n.read && "bg-primary/5")}>
+                  <Link
+                    href={n.href}
+                    onClick={() => { setOpen(false); if (!n.read) void markRead(n.id); }}
+                    className="flex items-start gap-2.5 py-2.5 pl-3.5 pr-9 text-sm"
+                  >
+                    <MessageSquare className="mt-0.5 size-4 shrink-0 text-primary" />
+                    <span className="min-w-0">
+                      <span className={cn("block", !n.read && "font-medium")}>{n.text}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {fmtDateTime(n.createdAt)}{!n.read ? <span className="ml-1.5 inline-block size-1.5 rounded-full bg-primary align-middle" /> : null}
+                      </span>
+                    </span>
+                  </Link>
+                  <button onClick={() => remove(n.id)} aria-label="Remove notification" title="Remove"
+                    className="absolute right-2 top-2 flex size-6 items-center justify-center rounded text-muted-foreground opacity-60 hover:bg-background hover:text-foreground group-hover:opacity-100">
+                    <X className="size-3.5" />
+                  </button>
+                </div>
               ))}
-              {(alerts?.items ?? []).map((item) => {
+              {visibleAlerts.map((item) => {
                 const Icon = ICON[item.severity];
                 return (
                   <Link

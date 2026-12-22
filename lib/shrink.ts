@@ -110,3 +110,39 @@ export async function shrinkToFit(file: File, maxBytes: number): Promise<File | 
   if (file.type.startsWith("image/")) return shrinkImage(file, maxBytes);
   return null;
 }
+
+/** Photos are stored in the database, so every upload is resized before it
+ *  leaves the phone: longest side PHOTO_MAX_SIDE px, JPEG PHOTO_QUALITY. A
+ *  12 MP phone photo (2–4 MB) comes out around 200–400 KB and the name and
+ *  time on an Alertmeter screen stay readable. Images already that small,
+ *  non-images and anything the browser can't decode are returned unchanged. */
+const PHOTO_MAX_SIDE = 1600;
+const PHOTO_QUALITY = 0.8;
+const PHOTO_SKIP_BYTES = 350 * 1024;
+const PHOTO_TYPES = /^image\/(jpeg|png|webp|heic|heif)$/;
+
+export async function shrinkPhoto(file: File): Promise<File> {
+  if (!PHOTO_TYPES.test(file.type) || typeof createImageBitmap !== "function") return file;
+  let bitmap: ImageBitmap;
+  try {
+    // Phones store rotation in EXIF; honour it so photos aren't sideways.
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    return file; // e.g. HEIC on a browser that can't read it: let the server decide
+  }
+  try {
+    const longest = Math.max(bitmap.width, bitmap.height);
+    if (longest <= PHOTO_MAX_SIDE && file.size <= PHOTO_SKIP_BYTES) return file;
+    const scale = Math.min(1, PHOTO_MAX_SIDE / longest);
+    const { canvas, ctx } = paint(bitmap.width * scale, bitmap.height * scale);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await canvasJpeg(canvas, PHOTO_QUALITY);
+    // Never make it bigger (a tiny, already-compressed photo).
+    return blob.size < file.size ? new File([blob], jpgName(file.name), { type: "image/jpeg" }) : file;
+  } catch {
+    return file;
+  } finally {
+    bitmap.close();
+  }
+}

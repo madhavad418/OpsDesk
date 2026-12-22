@@ -30,6 +30,7 @@ import { fmtDate } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import { todayLocal, shiftDate, dateRange, weekdayIndex } from "./dates";
 import { AttendanceSummaryView } from "./summary-view";
+import { OvertimeView } from "./overtime-view";
 import { AttendanceReportMenu, runReportDownload } from "./report-download";
 import { planVsActual, planLabel, statusFromPlan, type PlanDay, type PlanMatch } from "@/lib/plan-match";
 
@@ -131,7 +132,7 @@ function sameEntry(a: AttendanceEntry | undefined, b: AttendanceEntry | undefine
 
 export default function AttendancePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
-  const [mode, setMode] = useState<"day" | "range" | "summary">("day");
+  const [mode, setMode] = useState<"day" | "range" | "summary" | "overtime">("day");
   const focusId = useFocusRow();
   /** A blocker link carries the day it is about — open on that day, not today. */
   const [date, setDate] = useState(() => {
@@ -142,7 +143,10 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
     `/api/projects/${slug}/employees`
   );
   const { data: attendance, fetching: attFetching, refresh } = useApi<{
-    attendance: (AttendanceEntry & { employeeId: string; approvalStatus?: string; source?: string })[];
+    attendance: (AttendanceEntry & {
+      employeeId: string; approvalStatus?: string; source?: string;
+      checkInOffsetMinutes?: number; checkInReason?: string; earlyCheckOutWorkedMinutes?: number; earlyCheckOutReason?: string;
+    })[];
     /** The Shift Roster Plan for this day (with approved leave laid over it). */
     plan?: ({ employeeId: string; date: string } & PlanDay)[];
   }>(
@@ -204,6 +208,20 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
       .map((a) => [a.employeeId, { note: a.notes, lines: dailyCheckLines(a.dailyCheck) }])),
     [attendance]
   );
+
+  /** Marks the driver made in the portal (/checkin), with any late, early or
+   *  early-check-out reason they gave. */
+  const portalMarked = useMemo(() => {
+    const fm = (m: number) => { const a = Math.abs(m); return a >= 60 ? `${Math.floor(a / 60)} h ${String(a % 60).padStart(2, "0")} min` : `${a} min`; };
+    return new Map((attendance?.attendance ?? []).filter((a) => a.source === "portal").map((a) => {
+      const lines: string[] = [];
+      if (a.checkInOffsetMinutes != null && a.checkInOffsetMinutes !== 0)
+        lines.push(`Check-in ${a.checkIn ?? ""}: ${fm(a.checkInOffsetMinutes)} ${a.checkInOffsetMinutes > 0 ? "late" : "early"}${a.checkInReason ? ` — “${a.checkInReason}”` : ""}`);
+      if (a.earlyCheckOutReason)
+        lines.push(`Checked out early (${a.checkOut ?? ""}) after ${fm(a.earlyCheckOutWorkedMinutes ?? 0)} — “${a.earlyCheckOutReason}”`);
+      return [a.employeeId, { lines, flagged: !!(a.checkInReason || a.earlyCheckOutReason) }] as const;
+    }));
+  }, [attendance]);
 
   const pendingReview = useMemo(() => {
     const s = new Set<string>();
@@ -539,13 +557,16 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
       <PageHeader
         title="Attendance"
         description={
-          mode === "summary" ? "What the period actually looked like — trends, punctuality and every person's numbers."
+          mode === "overtime" ? "Who did overtime, on which day and shift, and for how long — with CSV and Excel downloads."
+            : mode === "summary" ? "What the period actually looked like — trends, punctuality and every person's numbers."
             : mode === "range" ? "Review attendance across a date range and export it."
             : canMark ? "Enter check in, check out and meal break — present, late and half-day are worked out automatically. Submissions await senior review before they're final."
             : "Read-only — you don't have permission to mark attendance."
         }
         info={
-          mode === "summary" ? (
+          mode === "overtime" ? (
+            <p>Overtime shifts are days marked OT in the Shift Roster Plan; extra time is a normal shift that ran 15 min or more past its planned length. Up to 92 days.</p>
+          ) : mode === "summary" ? (
             <p>Calculated from attendance saved between From and To (up to 92 days) for active team members, including marks awaiting senior review.</p>
           ) : mode === "range" ? (
             <p>Read-only grid of each active team member&apos;s saved status per day, From to To (up to 31 days).</p>
@@ -581,6 +602,7 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
           <TabsTrigger value="day">Day</TabsTrigger>
           <TabsTrigger value="range">Date range</TabsTrigger>
           <TabsTrigger value="summary">Summary</TabsTrigger>
+          <TabsTrigger value="overtime">Overtime</TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -633,7 +655,10 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
         </div>
       ) : null}
 
-      {mode === "summary" ? (
+      {mode === "overtime" ? (
+        <OvertimeView slug={slug} shift={shiftFilter}
+          shiftName={shiftFilter === ALL_SHIFTS ? "All shifts" : shiftLabel(shiftFilter)} />
+      ) : mode === "summary" ? (
         <AttendanceSummaryView slug={slug} active={visible} />
       ) : mode === "range" ? (
         <AttendanceRangeView slug={slug} active={visible} shift={shiftFilter}
@@ -955,6 +980,22 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
                               <StatusBadge status={st?.status ?? "unmarked"} className={dirty ? "ring-2 ring-ring ring-offset-1" : ""} />
                               {planById.size ? <PlanChip plan={planById.get(e.id)} match={matchOf(e.id)} /> : null}
                               {!dirty && autoMarked.has(e.id) ? <AutoMark note={autoMarked.get(e.id)?.note} lines={autoMarked.get(e.id)?.lines} /> : null}
+                              {!dirty && portalMarked.has(e.id) ? (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <span className={cn("inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px text-[10px] font-semibold",
+                                      portalMarked.get(e.id)!.flagged
+                                        ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                                        : "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300")}>
+                                      {portalMarked.get(e.id)!.flagged ? <AlertTriangle className="size-2.5" /> : null} Portal
+                                    </span>
+                                  </TooltipTrigger>
+                                  <TooltipContent>
+                                    <span className="block">Checked in by the driver in the attendance portal</span>
+                                    {portalMarked.get(e.id)!.lines.map((l) => <span key={l} className="mt-1 block max-w-72 text-[11px]">{l}</span>)}
+                                  </TooltipContent>
+                                </Tooltip>
+                              ) : null}
                               {pendingReview.has(e.id) ? (
                                 <Tooltip>
                                   <TooltipTrigger asChild>

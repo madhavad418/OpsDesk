@@ -24,12 +24,24 @@ export const GET = withApi(async () => {
   });
 });
 
-/** Mark all of my notifications read (called when the bell is opened). */
-export const POST = withApi(async () => {
+/** Mark my notifications read: all of them, or one with {"id": "..."}. */
+export const POST = withApi(async (req: Request) => {
   const { session } = await requireUser();
+  const body = (await req.json().catch(() => ({}))) as { id?: unknown };
+  const id = typeof body.id === "string" && Types.ObjectId.isValid(body.id) ? new Types.ObjectId(body.id) : null;
   await Notification.updateMany(
-    { userId: new Types.ObjectId(session.id), readAt: null },
+    { userId: new Types.ObjectId(session.id), readAt: null, ...(id ? { _id: id } : {}) },
     { $set: { readAt: new Date() } }
   );
   return NextResponse.json({ ok: true });
+});
+
+/** Remove my notifications: all of them, or one with ?id=... */
+export const DELETE = withApi(async (req: Request) => {
+  const { session } = await requireUser();
+  const raw = new URL(req.url).searchParams.get("id");
+  const id = raw && Types.ObjectId.isValid(raw) ? new Types.ObjectId(raw) : null;
+  if (raw && !id) return NextResponse.json({ error: "Unknown notification" }, { status: 400 });
+  const r = await Notification.deleteMany({ userId: new Types.ObjectId(session.id), ...(id ? { _id: id } : {}) });
+  return NextResponse.json({ ok: true, removed: r.deletedCount });
 });

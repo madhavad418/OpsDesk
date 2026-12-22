@@ -259,6 +259,13 @@ export interface IAttendance {
   breathRequestedAt?: Date;
   /** Alertmeter result as reported by the driver with their photo (staff record the checked result in alertMeter). */
   driverAlertMeter?: "pass" | "fail";
+  /** Portal check-in against the shift start: + minutes late, − minutes early. */
+  checkInOffsetMinutes?: number;
+  /** Driver's reason when the check-in was late or early beyond the grace period. */
+  checkInReason?: string;
+  /** Portal check-out before the minimum hours: time worked, and the driver's reason. */
+  earlyCheckOutWorkedMinutes?: number;
+  earlyCheckOutReason?: string;
   _id: Types.ObjectId;
   projectId: Types.ObjectId;
   employeeId: Types.ObjectId;
@@ -319,6 +326,10 @@ const AttendanceSchema = new Schema<IAttendance>(
     driverProofAt: Date,
     breathRequestedAt: Date,
     driverAlertMeter: String,
+    checkInOffsetMinutes: Number,
+    checkInReason: { type: String, maxlength: 500 },
+    earlyCheckOutWorkedMinutes: Number,
+    earlyCheckOutReason: { type: String, maxlength: 500 },
     projectId: { type: Schema.Types.ObjectId, ref: "Project", required: true },
     employeeId: { type: Schema.Types.ObjectId, ref: "Employee", required: true },
     date: { type: String, required: true },

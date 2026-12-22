@@ -28,6 +28,30 @@ export function insideDepot(
     Math.cos(lat * rad) * Math.cos(site.lat * rad) * Math.sin(((lng - site.lng) * rad) / 2) ** 2;
   return accuracy <= site.radius && 12742000 * Math.asin(Math.sqrt(Math.min(1, h))) <= site.radius;
 }
+/** Portal punctuality rules. A check-in more than PUNCTUAL_GRACE minutes
+ *  after the shift start (late) or before it (early) needs a reason; so does a
+ *  check-out before MIN_SHIFT_MINUTES of work. Late matches the Late status. */
+export const PUNCTUAL_GRACE = 15;
+export const MIN_SHIFT_MINUTES = 8 * 60;
+const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+/** Minutes from the shift start to the check-in: + late, − early. Wraps
+ *  around midnight to the nearest side (a 23:50 check-in for 00:00 is −10). */
+export function checkInOffset(shift: string | undefined, checkIn: string): number | null {
+  if (!shift || !/^\d{2}:\d{2}/.test(shift) || !/^\d{2}:\d{2}$/.test(checkIn)) return null;
+  let d = toMin(checkIn) - toMin(shift.slice(0, 5));
+  if (d > 720) d -= 1440;
+  if (d < -720) d += 1440;
+  return d;
+}
+/** Worked minutes from check-in to check-out (overnight wraps). */
+export function minutesBetween(from: string, to: string) {
+  const d = toMin(to) - toMin(from);
+  return d <= 0 ? d + 1440 : d;
+}
+export const fmtMinutes = (m: number) => {
+  const a = Math.abs(m), h = Math.floor(a / 60), r = a % 60;
+  return h ? `${h} h ${String(r).padStart(2, "0")} min` : `${r} min`;
+};
 const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 /** Where a driver stands relative to the depot: metres away, whether a
  *  check-in is accepted, how far to walk and in which direction. */

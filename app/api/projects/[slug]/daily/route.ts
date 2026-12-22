@@ -16,8 +16,7 @@ import { driverDay } from "@/lib/driver-day";
 import { DailyItem, ShiftConfirmation } from "@/lib/daily-items";
 import { addDays } from "@/lib/compliance";
 import { logAudit } from "@/lib/audit";
-import { topics, broadcast, depotCheck, depotRefusal, mayReview, projectClock, rosterChange } from "@/lib/daily-rules";
-import { NextResponse } from "next/server";
+import { topics, broadcast, depotCheck, depotRefusal, mayReview, projectClock, rosterChange, checkInOffset, minutesBetween, fmtMinutes, PUNCTUAL_GRACE, MIN_SHIFT_MINUTES } from "@/lib/daily-rules";
 import { notifyStaff } from "@/lib/notify";
 import { deriveAttendanceStatus, workedHours, parseShiftRange } from "@/lib/shift";
 import { syncTeamShiftsFromAttendance } from "@/lib/team-shift-sync";
@@ -91,7 +90,7 @@ export const GET = withApi(async (req: Request, ctx: Context) => {
           ...(employeeId ? { employeeId } : {}),
         })
           .select(
-            "employeeId date status checkIn checkOut approvalStatus source shift shiftHours driverProofAt breathRequestedAt alertMeter breathalyzerValue driverAlertMeter" +
+            "employeeId date status checkIn checkOut approvalStatus source shift shiftHours driverProofAt breathRequestedAt alertMeter breathalyzerValue driverAlertMeter checkInOffsetMinutes checkInReason earlyCheckOutWorkedMinutes earlyCheckOutReason" +
               (employee || rights.documents ? " driverProof" : ""),
           )
           .sort({ date: -1 })
@@ -278,6 +277,8 @@ const schema = z.object({
   ]),
   id: id.optional(),
   alertMeter: z.enum(["pass", "fail"]).optional(),
+  /** Driver's reason for a late / early check-in or an early check-out. */
+  reason: z.string().trim().max(500).optional(),
   breathalyzerValue: z.number().min(0).max(5).optional(),
   version: z.number().int().nonnegative().optional(),
   employeeId: id.optional(),
@@ -440,7 +441,7 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
     if (project.depot) {
       if (!p) return jsonError(400, "Your location is needed to check in. Allow location for this site and try again.");
       const where = depotCheck(project.depot, p);
-      if (!where.inside) return NextResponse.json({ error: depotRefusal(where), location: where }, { status: 400 });
+      if (!where.inside) return Response.json({ error: depotRefusal(where), location: where }, { status: 400 });
     }
     const employeeId = employee._id;
     async function syncCrew(day: string) {
@@ -490,8 +491,19 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
         return jsonError(409, "You are on leave today. Ask your lead if you are working.");
       const planned = driverDay(date, employee, day);
       const shift = planned.working && parseShiftRange(planned.shift) ? planned.shift : employee.shiftTiming || planned.shift;
+      // Late or early beyond the grace period (scheduled days only): the
+      // driver must give a reason, which is saved with the mark.
+      const offset = planned.working ? checkInOffset(shift, time) : null;
+      const offPunctual = offset != null && Math.abs(offset) > PUNCTUAL_GRACE;
+      if (offPunctual && !b.reason)
+        return Response.json({
+          error: offset! > 0 ? `You are ${fmtMinutes(offset!)} late. Give a reason to check in.` : `You are ${fmtMinutes(offset!)} early. Give a reason to check in.`,
+          need: "checkInReason", kind: offset! > 0 ? "late" : "early", minutes: Math.abs(offset!), shift, time,
+        }, { status: 428 });
       try {
         const mark = await Attendance.create({
+          ...(offset != null ? { checkInOffsetMinutes: offset } : {}),
+          ...(offPunctual ? { checkInReason: b.reason } : {}),
           projectId,
           employeeId,
           date,
@@ -503,7 +515,10 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
           markedBy: actor,
         });
         await syncCrew(date).catch((e) => console.error("Team shift update failed", e));
-        return done(mark.id, "Checked in · " + date + " " + time, "attendance");
+        if (offPunctual && offset! > 0)
+          await alert(["manage:attendance"], `⏰ ${employee.name} checked in ${fmtMinutes(offset!)} late (${time}, shift ${shift}): ${b.reason!.slice(0, 80)}`, `/p/${project.slug}/attendance`);
+        return done(mark.id, "Checked in · " + date + " " + time +
+          (offPunctual ? ` · ${fmtMinutes(Math.abs(offset!))} ${offset! > 0 ? "late" : "early"} · reason: ${b.reason}` : ""), "attendance");
       } catch (e) {
         if ((e as { code?: number }).code === 11000) return conflict();
         throw e;
@@ -519,6 +534,14 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
         409,
         "Check the shift duration with your lead. Check-out must be 1 minute to 24 hours after arrival.",
       );
+    // Leaving before the minimum shift: confirm in the portal, then a reason.
+    const worked = minutesBetween(open.checkIn, time);
+    const early = worked < MIN_SHIFT_MINUTES;
+    if (early && !b.reason)
+      return Response.json({
+        error: `You have worked ${fmtMinutes(worked)}, less than ${MIN_SHIFT_MINUTES / 60} hours. Give a reason to check out early.`,
+        need: "earlyCheckOutReason", workedMinutes: worked, remainingMinutes: MIN_SHIFT_MINUTES - worked, checkIn: open.checkIn, time,
+      }, { status: 428 });
     const saved = await Attendance.updateOne(
       {
         _id: open._id,
@@ -531,6 +554,7 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
       {
         $set: {
           checkOut: time,
+          ...(early ? { earlyCheckOutWorkedMinutes: worked, earlyCheckOutReason: b.reason } : {}),
           shiftHours: workedHours(open.checkIn, time),
           status: deriveAttendanceStatus(open.shift, open.checkIn, time),
         },
@@ -538,7 +562,10 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
     );
     if (!saved.modifiedCount) return conflict();
     await syncCrew(open.date).catch((e) => console.error("Team shift update failed", e));
-    return done(open.id, "Checked out · " + date + " " + time, "attendance");
+    if (early)
+      await alert(["manage:attendance"], `🚪 ${employee.name} checked out early after ${fmtMinutes(worked)} (${open.checkIn}–${time}): ${b.reason!.slice(0, 80)}`, `/p/${project.slug}/attendance`);
+    return done(open.id, "Checked out · " + date + " " + time +
+      (early ? ` · early after ${fmtMinutes(worked)} · reason: ${b.reason}` : ""), "attendance");
   }
   if (action === "clearLeave" || action === "rejectLeave") {
     if (!rights.hr || !rights.leave || !b.id) return denied();

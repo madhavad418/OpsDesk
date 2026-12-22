@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiSend } from "@/hooks/use-api";
 import {
   type Ctx, type Item, card, eyebrow, dayMonth, rangeDate, span, send, uploadDoc, errText, ProfileCard,
+  UploadProgress, type UploadStage,
 } from "./shared";
 
 const LEAVE = "Vacation / leave";
@@ -120,6 +121,7 @@ function RequestRow({ ctx, item }: { ctx: Ctx; item: Item }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [mode, setMode] = useState<"change" | "reply" | null>(null);
   const [text, setText] = useState("");
+  const [upload, setUpload] = useState<UploadStage | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const replies = item.history.filter((h) => (h.action === "reply" || h.action === "deny") && h.note);
   const active = ACTIVE.has(item.stage);
@@ -159,8 +161,13 @@ function RequestRow({ ctx, item }: { ctx: Ctx; item: Item }) {
               const f = e.target.files?.[0];
               e.target.value = "";
               if (f) act("doc", async () => {
-                const documentId = await uploadDoc(ctx.employeeId, f, `${item.kind} · ${f.name}`.slice(0, 120));
-                await send(ctx, "attach", { id: item.id, version: item.version, documentId });
+                try {
+                  const documentId = await uploadDoc(ctx.employeeId, f, `${item.kind} · ${f.name}`.slice(0, 120), setUpload);
+                  setUpload({ phase: "saving" });
+                  await send(ctx, "attach", { id: item.id, version: item.version, documentId });
+                } finally {
+                  setUpload(null);
+                }
               }, "Document added");
             }} />
           <button className="text-primary underline disabled:opacity-50" disabled={!!busy} onClick={() => fileRef.current?.click()}>
@@ -172,6 +179,7 @@ function RequestRow({ ctx, item }: { ctx: Ctx; item: Item }) {
           <button className="text-primary underline" onClick={() => setMode(mode === "reply" ? null : "reply")}>💬 Reply</button>
         </div>
       ) : null}
+      {upload ? <div className="mt-2 max-w-sm"><UploadProgress stage={upload} label="document" /></div> : null}
       {mode ? (
         <div className="mt-2 space-y-2">
           <Textarea rows={2} maxLength={1500} value={text} onChange={(e) => setText(e.target.value)}
@@ -216,6 +224,7 @@ function NewRequestForm({ ctx }: { ctx: Ctx }) {
   const [f, setF] = useState({ date: ctx.data.date, endDate: "", shift: templates[0] ?? "", minutes: "", text: "", category: leaveCategories[0]?.id ?? "" });
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [upload, setUpload] = useState<UploadStage | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const isLeave = topic === LEAVE;
   const needsShift = topic === "Shift change" || topic === "Overtime";
@@ -227,7 +236,8 @@ function NewRequestForm({ ctx }: { ctx: Ctx }) {
     try {
       if (isLeave) {
         if (!file) throw new Error("Attach a supporting document (for vacation, your signed request or any proof).");
-        const documentId = await uploadDoc(ctx.employeeId, file, `Leave request · ${file.name}`.slice(0, 120));
+        const documentId = await uploadDoc(ctx.employeeId, file, `Leave request · ${file.name}`.slice(0, 120), setUpload);
+        setUpload({ phase: "saving" });
         await apiSend("/api/me/leave", "POST", {
           employeeId: ctx.employeeId, categoryId: f.category, startDate: f.date, endDate: f.endDate || f.date,
           reason: f.text || undefined, documentId,
@@ -240,15 +250,26 @@ function NewRequestForm({ ctx }: { ctx: Ctx }) {
           minutes: needsMinutes && f.minutes ? Number(f.minutes) : undefined,
         });
         if (file && r.id) {
-          const documentId = await uploadDoc(ctx.employeeId, file, `${topic} · ${file.name}`.slice(0, 120));
-          await send(ctx, "attach", { id: r.id, version: 0, documentId });
+          // The request is already saved: if only the document fails, don't
+          // let a retry create the request twice.
+          try {
+            const documentId = await uploadDoc(ctx.employeeId, file, `${topic} · ${file.name}`.slice(0, 120), setUpload);
+            setUpload({ phase: "saving" });
+            await send(ctx, "attach", { id: r.id, version: 0, documentId });
+          } catch (err) {
+            toast.warning(`Request sent, but the document didn't upload (${errText(err)}). Add it from My requests → + Add document.`, { duration: 10000 });
+            setF({ ...f, text: "", endDate: "", minutes: "" });
+            setFile(null);
+            await ctx.refresh();
+            return;
+          }
         }
       }
       toast.success("Request sent");
       setF({ ...f, text: "", endDate: "", minutes: "" });
       setFile(null);
       await ctx.refresh();
-    } catch (err) { toast.error(errText(err)); } finally { setBusy(false); }
+    } catch (err) { toast.error(errText(err)); } finally { setBusy(false); setUpload(null); }
   }
 
   return (
@@ -284,7 +305,8 @@ function NewRequestForm({ ctx }: { ctx: Ctx }) {
         <Input type="file" accept="application/pdf,image/png,image/jpeg,image/webp" required={isLeave}
           onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
       </Field>
-      <Button disabled={busy} className="rounded-full">{busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Send request</Button>
+      {upload ? <UploadProgress stage={upload} label={file?.type.startsWith("image/") ? "photo" : "document"} /> : null}
+      <Button disabled={busy} className="rounded-full">{busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} {busy ? "Sending…" : "Send request"}</Button>
     </form>
   );
 }

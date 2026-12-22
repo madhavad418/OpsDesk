@@ -2,12 +2,14 @@
 
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, ExternalLink, Loader2, MapPin, Camera, Wind, LogOut, CalendarDays, ChevronRight, Megaphone, Lock, Navigation } from "lucide-react";
+import { CheckCircle2, ExternalLink, Loader2, MapPin, Camera, Wind, LogOut, CalendarDays, ChevronRight, Megaphone, Lock, Navigation, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   type Ctx, type Item, type Mark, type PortalDay, card, eyebrow, longDate, shortDate, span, dayLabel,
-  send, uploadDoc, errText, getPosition, ProfileCard,
+  send, uploadDoc, errText, getPosition, ProfileCard, sendPunch, NeedReason, fmtMin, type ReasonDetail,
+  UploadProgress, type UploadStage,
 } from "./shared";
 
 const CHRONOMASTER = "https://chronomaster.uc.r.appspot.com/#/";
@@ -200,8 +202,33 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
   const { busy, run } = useBusy();
   const [locNote, setLocNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [away, setAway] = useState<Where | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
+
+  /** Check in / out. If the server needs a reason (late, early, or leaving
+   *  before 8 hours) the popup opens and nothing is saved until it's given. */
+  async function punch(action: "in" | "out", pos: Position | undefined, reason?: string) {
+    try {
+      await sendPunch(ctx, action, { position: pos, reason });
+    } catch (e) {
+      if (e instanceof NeedReason) {
+        setAsk({ action, detail: e.detail, position: pos, step: action === "out" ? "confirm" : "reason" });
+        return false;
+      }
+      throw e;
+    }
+    setAsk(null);
+    if (action === "in") setTab(null);
+    await ctx.refresh();
+    toast.success(action === "in" ? "Checked in" : "Checked out");
+    return true;
+  }
   const [result, setResult] = useState<"pass" | "fail" | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
+  const [upload, setUpload] = useState<UploadStage | null>(null);
+  const [failed, setFailed] = useState(false);
+  // If the photo uploaded but saving the step failed, a retry reuses it
+  // instead of sending the photo again.
+  const [uploadedId, setUploadedId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const portalMark = mark && mark.source === "portal" ? mark : undefined;
@@ -231,6 +258,9 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
   return (
     <section className="space-y-3">
       <AwayDialog where={away} onClose={() => setAway(null)} />
+      <ReasonDialog key={ask?.action ?? "none"} ask={ask} busy={busy === "reason"} onClose={() => setAsk(null)}
+        onConfirm={() => setAsk((a) => (a ? { ...a, step: "reason" } : a))}
+        onSubmit={(reason) => run("reason", () => punch(ask!.action, ask!.position, reason))} />
       <h2 className="px-1 text-xl font-bold">Daily check-in · {shortDate(today)}</h2>
       <div className="grid grid-cols-3 gap-2">
         {["Chronomaster", "Alertmeter", "Breathalyzer"].map((label, i) => {
@@ -261,7 +291,14 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
         <div className={card}>
           <StepTitle n={1} title="Chronomaster" />
           {clocked ? (
-            <Done>Checked in at {mark!.checkIn}{mark!.shift ? ` · shift ${span(mark!.shift)}` : ""}</Done>
+            <Done>
+              Checked in at {mark!.checkIn}{mark!.shift ? ` · shift ${span(mark!.shift)}` : ""}
+              {mark!.checkInReason && mark!.checkInOffsetMinutes ? (
+                <span className="block text-xs font-normal">
+                  {fmtMin(mark!.checkInOffsetMinutes)} {mark!.checkInOffsetMinutes > 0 ? "late" : "early"} · reason: {mark!.checkInReason}
+                </span>
+              ) : null}
+            </Done>
           ) : (
             <>
               <p className="text-sm text-muted-foreground">Clock in on Chronomaster first. Then come back and confirm.</p>
@@ -274,10 +311,7 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
                     setLocNote(null);
                     const where = await position();
                     if (!where.ok) return false;
-                    await send(ctx, "in", { position: where.position });
-                    setTab(null);
-                    await ctx.refresh();
-                    toast.success("Checked in");
+                    await punch("in", where.position);
                   })}>
                   {busy === "in" ? <Loader2 className="size-5 animate-spin" /> : null} I have clocked in on Chronomaster
                 </Button>
@@ -330,21 +364,37 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
                 ))}
               </div>
               <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" capture="environment" className="hidden"
-                onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
-              <button onClick={() => fileRef.current?.click()}
+                onChange={(e) => { setPhoto(e.target.files?.[0] ?? null); setUploadedId(null); setFailed(false); }} />
+              <button onClick={() => fileRef.current?.click()} disabled={!!upload}
                 className="mt-3 flex w-full flex-col items-center gap-1 rounded-xl border-2 border-dashed px-4 py-6 text-center hover:bg-muted/40">
                 <Camera className="size-6 text-muted-foreground" />
                 <span className="font-semibold">{photo ? photo.name : "Take or choose the photo"}</span>
                 <span className="text-xs text-muted-foreground">Your Alertmeter result with your name and the time</span>
               </button>
+              {upload ? <div className="mt-3"><UploadProgress stage={upload} label="photo" /></div> : null}
+              {failed && !upload ? (
+                <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800 dark:bg-red-500/10 dark:text-red-200">
+                  The photo didn&apos;t go through. Your photo is still selected — press Try again.
+                </p>
+              ) : null}
               <Button className="mt-3 h-12 w-full rounded-full text-base" disabled={disabled || !clocked || !result || !photo || !!busy}
-                onClick={() => run("proof", async () => {
-                  const documentId = await uploadDoc(ctx.employeeId, photo!, `Alertmeter ${today}`);
-                  await send(ctx, "alertProof", { date: mark!.date, documentId, alertMeter: result });
-                  setPhoto(null); setTab(null);
-                  await ctx.refresh();
-                }, "Alertmeter photo sent")}>
-                {busy === "proof" ? <Loader2 className="size-5 animate-spin" /> : null} Upload photo
+                onClick={async () => {
+                  const ok = await run("proof", async () => {
+                    try {
+                      const documentId = uploadedId ?? await uploadDoc(ctx.employeeId, photo!, `Alertmeter ${today}`, setUpload);
+                      setUploadedId(documentId);
+                      setUpload({ phase: "saving" });
+                      await send(ctx, "alertProof", { date: mark!.date, documentId, alertMeter: result });
+                    } finally {
+                      setUpload(null);
+                    }
+                    setPhoto(null); setUploadedId(null); setTab(null);
+                    await ctx.refresh();
+                  }, "Alertmeter photo sent");
+                  setFailed(!ok);
+                }}>
+                {busy === "proof" ? <Loader2 className="size-5 animate-spin" /> : null}
+                {busy === "proof" ? "Sending…" : failed ? "Try again" : "Upload photo"}
               </Button>
               {!clocked ? <p className="mt-2 text-xs text-muted-foreground">Do step 1 first.</p> : null}
             </>
@@ -378,7 +428,14 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
       {clocked && portalMark ? (
         <div className={card}>
           {finished ? (
-            <Done>Shift finished · checked out at {mark!.checkOut}</Done>
+            <Done>
+              Shift finished · checked out at {mark!.checkOut}
+              {mark!.earlyCheckOutReason ? (
+                <span className="block text-xs font-normal">
+                  Early, after {fmtMin(mark!.earlyCheckOutWorkedMinutes ?? 0)} · reason: {mark!.earlyCheckOutReason}
+                </span>
+              ) : null}
+            </Done>
           ) : (
             <>
               <p className="text-sm text-muted-foreground">When your shift ends, check out here.</p>
@@ -386,9 +443,7 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
                 onClick={() => run("out", async () => {
                   const where = await position();
                   if (!where.ok) return false;
-                  await send(ctx, "out", { position: where.position });
-                  await ctx.refresh();
-                  toast.success("Checked out");
+                  await punch("out", where.position);
                 })}>
                 <LogOut className="size-4" /> Check out
               </Button>
@@ -512,4 +567,65 @@ function ScheduleChanged({ ctx }: { ctx: Ctx }) {
       </p>
     </section>
   );
+}
+
+type Position = { lat: number; lng: number; accuracy: number };
+type Ask = { action: "in" | "out"; detail: ReasonDetail; position?: Position; step: "confirm" | "reason" };
+
+/** Late / early check-in → reason. Check-out before 8 hours → "Are you
+ *  sure?" first, then the reason. Nothing is saved until the reason is sent. */
+function ReasonDialog({ ask, busy, onClose, onConfirm, onSubmit }: {
+  ask: Ask | null; busy: boolean; onClose: () => void; onConfirm: () => void; onSubmit: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const d = ask?.detail;
+  const out = ask?.action === "out";
+  const late = d?.kind === "late";
+  const title = out
+    ? ask?.step === "confirm" ? "Are you sure you want to check out?" : "Why are you leaving early?"
+    : late ? "You are late" : "You are early";
+  const close = () => { setReason(""); onClose(); };
+  return (
+    <Dialog open={!!ask} onOpenChange={(o) => { if (!o && !busy) close(); }}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            {out ? <LogOut className="size-5 text-amber-600" /> : <Clock3Icon late={late} />} {title}
+          </DialogTitle>
+          <DialogDescription>
+            {out
+              ? `You have worked ${fmtMin(d?.workedMinutes ?? 0)} since ${d?.checkIn}. Your shift should be at least 8 hours — ${fmtMin(d?.remainingMinutes ?? 0)} to go.`
+              : `Your shift starts at ${d?.shift?.slice(0, 5)} and it is ${d?.time}. You are ${fmtMin(d?.minutes ?? 0)} ${late ? "late" : "early"}.`}
+          </DialogDescription>
+        </DialogHeader>
+        {d ? (
+          <div className={`rounded-xl p-3 text-center ${out || late ? "bg-amber-50 text-amber-950 dark:bg-amber-500/10 dark:text-amber-100" : "bg-sky-50 text-sky-950 dark:bg-sky-500/10 dark:text-sky-100"}`}>
+            <div className="text-xs">{out ? "Worked so far" : late ? "Late by" : "Early by"}</div>
+            <div className="text-3xl font-bold">{fmtMin(out ? d.workedMinutes ?? 0 : d.minutes ?? 0)}</div>
+          </div>
+        ) : null}
+        {ask?.step === "reason" ? (
+          <label className="block space-y-1 text-sm">
+            <span className="font-medium">Reason (required)</span>
+            <Textarea autoFocus rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)}
+              placeholder={out ? "e.g. feeling unwell, sent home by Team Lead, family emergency" : late ? "e.g. traffic, public transport delay" : "e.g. asked to come early by Team Lead"} />
+            <span className="text-xs text-muted-foreground">Your Team Lead sees this with your attendance.</span>
+          </label>
+        ) : null}
+        <DialogFooter className="gap-2 sm:justify-between">
+          <Button variant="outline" disabled={busy} onClick={close}>{out ? "No, keep working" : "Cancel"}</Button>
+          {ask?.step === "confirm" ? (
+            <Button onClick={onConfirm}>Yes, check out</Button>
+          ) : (
+            <Button disabled={busy || reason.trim().length < 3} onClick={() => { onSubmit(reason.trim()); }}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : null} {out ? "Submit and check out" : "Submit and check in"}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+function Clock3Icon({ late }: { late: boolean }) {
+  return <Clock className={`size-5 ${late ? "text-amber-600" : "text-sky-600"}`} />;
 }

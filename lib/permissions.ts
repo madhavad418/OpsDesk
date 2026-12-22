@@ -12,9 +12,23 @@ export interface EffectiveMatrix {
 
 /** The enforced permission matrix: code defaults + admin overrides from the
  *  DB. Unknown permission strings in a stale override are dropped.
- *  ponytail: one tiny DB read per request (≤9 docs); add a short-TTL
- *  module cache if it ever shows up in traces. */
+ *  Kept in memory for MATRIX_TTL_MS: every API call checks permissions, and
+ *  against a remote database each read is a full network round trip. Saving
+ *  RBAC clears it at once on this server; other servers pick it up within
+ *  the TTL. */
+const MATRIX_TTL_MS = 30_000;
+let cache: { at: number; value: Promise<EffectiveMatrix> } | null = null;
+export function clearPermissionCache() {
+  cache = null;
+}
 export async function getEffectiveMatrix(): Promise<EffectiveMatrix> {
+  if (cache && Date.now() - cache.at < MATRIX_TTL_MS) return cache.value;
+  const value = loadMatrix();
+  cache = { at: Date.now(), value };
+  value.catch(() => { if (cache?.value === value) cache = null; });
+  return value;
+}
+async function loadMatrix(): Promise<EffectiveMatrix> {
   await dbConnect();
   const overrides = await RolePermission.find({}).lean();
   const matrix = Object.fromEntries(

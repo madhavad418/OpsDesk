@@ -25,6 +25,7 @@ import { ControlDialog, type ControlRow } from "./control-dialog";
 import { OcrTab } from "./ocr-tab";
 import { SurpriseTab } from "./surprise-tab";
 import { InternalControlTab } from "./internal-control-tab";
+import { CompliancePending } from "./pending-dialog";
 
 interface Matrix {
   employees: { id: string; name: string; ldap?: string; jobRole: string; status: string }[];
@@ -183,6 +184,7 @@ export default function CompliancePage({ params }: { params: Promise<{ slug: str
         info={<p>Each <b>control</b> is a check people must have (drug test, MVR…), tracked per active team member. A check only counts once it is <b>senior-approved</b>.</p>}
         actions={
           <>
+            <CompliancePending slug={slug} data={data} canRecord={canRecord} onRecord={setRecording} />
             <Button variant="outline" onClick={() => downloadCsv(`${slug}-compliance-matrix.csv`, data.employees.map((e) => {
               const row: Record<string, string> = { Name: e.name, Role: e.jobRole };
               for (const c of data.controls) {

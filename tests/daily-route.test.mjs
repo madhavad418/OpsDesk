@@ -34,7 +34,7 @@ test("driver proof requires an open mark, own evidence and ordered steps", async
   const { date } = rules.projectClock(new Date(), project.timezone);
   const body = { action: "breathRequest", date };
   assert.equal((await post(body)).status, 409);
-  await post({ action: "in" });
+  await post({ action: "in", reason: "test" });
   assert.equal((await post(body)).status, 409);
   assert.equal((await post({ action: "alertProof", date, documentId: oid() })).status, 400);
   assert.equal((await post({ action: "alertProof", date, documentId: employee._id })).status, 200);
@@ -110,13 +110,14 @@ function setup() {
             ? marks.find((m) => m.date === q.date && m.employeeId === q.employeeId && !m.checkOut)
             : { sort: () => marks.find((m) => !m.checkOut) },
         updateOne: async (q, u) => {
-          const m = marks.find((m) => m.date === q.date);
+          const m = marks.find((m) => (q._id !== undefined ? m._id === q._id : m.date === q.date));
           Object.assign(m, u.$set);
           return { modifiedCount: 1 };
         },
         exists: () => marks.length > 0,
         create: async (input) => {
-          const mark = { ...input, id: oid() };
+          const id = oid();
+          const mark = { ...input, id, _id: id };
           marks.push(mark);
           return mark;
         },
@@ -193,7 +194,7 @@ test("depot enforcement and duplicate check-in guard protect attendance", async 
   const { project, post, marks, audits } = setup();
   project.depot = { lat: 40, lng: -3, radius: 100 };
   assert.equal((await post({ action: "in" })).status, 400);
-  const body = { action: "in", position: { lat: 40, lng: -3, accuracy: 20 } };
+  const body = { action: "in", position: { lat: 40, lng: -3, accuracy: 20 }, reason: "test" };
   assert.equal((await post(body)).status, 200);
   assert.equal((await post(body)).status, 409);
   assert.equal(marks.length, 1);
@@ -225,4 +226,57 @@ test("request follows HR, Operations, archive and restore with version checks", 
   await act("restore");
   assert.equal(row.archived, false);
   assert.equal(row.history.length, 5);
+});
+
+test("late / early check-in and early check-out need a reason, which is saved", async () => {
+  const { post, marks, project, employee, audits } = setup();
+  const { date, time } = rules.projectClock(new Date(), project.timezone);
+  const now = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const hm = (m) => { const x = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
+
+  // 3 hours early: refused with the minutes, nothing saved, then saved with the reason.
+  employee.shiftTiming = `${hm(now + 180)}-${hm(now + 180 + 540)}`;
+  let res = await post({ action: "in" });
+  assert.equal(res.status, 428);
+  const ask = await res.json();
+  assert.equal(ask.need, "checkInReason");
+  assert.equal(ask.kind, "early");
+  assert.equal(ask.minutes, 180);
+  assert.equal(marks.length, 0);
+  assert.equal((await post({ action: "in", reason: "Asked to come early" })).status, 200);
+  assert.equal(marks[0].checkInOffsetMinutes, -180);
+  assert.equal(marks[0].checkInReason, "Asked to come early");
+
+  // Checking out after 2 hours: refused until a reason is given.
+  const open = marks[0];
+  if (now >= 121) open.checkIn = hm(now - 120);
+  else { open.date = rules.projectClock(new Date(Date.now() - 86400000), project.timezone).date; open.checkIn = hm(now - 120); }
+  res = await post({ action: "out" });
+  assert.equal(res.status, 428);
+  const out = await res.json();
+  assert.equal(out.need, "earlyCheckOutReason");
+  assert.equal(out.workedMinutes, 120);
+  assert.equal(open.checkOut, undefined);
+  assert.equal((await post({ action: "out", reason: "Sent home by Team Lead" })).status, 200);
+  assert.equal(open.checkOut, time);
+  assert.equal(open.earlyCheckOutWorkedMinutes, 120);
+  assert.equal(open.earlyCheckOutReason, "Sent home by Team Lead");
+  assert.match(audits.at(-1).summary, /early after 2 h 00 min · reason: Sent home by Team Lead/);
+  void date;
+});
+
+test("late check-in reports how late", async () => {
+  const { post, project, employee, marks } = setup();
+  const { time } = rules.projectClock(new Date(), project.timezone);
+  const now = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const hm = (m) => { const x = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
+  employee.shiftTiming = `${hm(now - 60)}-${hm(now - 60 + 540)}`;
+  const res = await post({ action: "in" });
+  const ask = await res.json();
+  assert.equal(res.status, 428);
+  assert.equal(ask.kind, "late");
+  assert.equal(ask.minutes, 60);
+  assert.equal((await post({ action: "in", reason: "Traffic" })).status, 200);
+  assert.equal(marks[0].checkInOffsetMinutes, 60);
+  assert.equal(marks[0].checkInReason, "Traffic");
 });

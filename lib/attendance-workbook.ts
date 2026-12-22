@@ -102,6 +102,10 @@ const COLS: Col[] = [
   { key: "dcUploads", header: "Alertmeter uploads", width: 9 },
   { key: "dcDup", header: "Duplicate photo", width: 12 },
   { key: "dcDepot", header: "Depot specialist", width: 9 },
+  { key: "ptOffset", header: "Portal check-in vs shift (min, + late / − early)", width: 12 },
+  { key: "ptInReason", header: "Late / early reason", width: 30 },
+  { key: "ptOutWorked", header: "Early check-out after (min)", width: 11 },
+  { key: "ptOutReason", header: "Early check-out reason", width: 30 },
 ];
 
 const asDate = (ymd: string | undefined) => (ymd ? new Date(`${ymd.slice(0, 10)}T12:00:00Z`) : null);
@@ -191,7 +195,7 @@ export async function exportAttendanceWorkbook(
           breath: a?.breathalyzerValue ?? null,
           shiftHours, productive, overtime,
           notes: str(a?.notes),
-          source: a ? (a.source === "daily-check" ? "Daily check" : "OpsDesk") : null,
+          source: a ? (a.source === "daily-check" ? "Daily check" : a.source === "portal" ? "Driver portal" : "OpsDesk") : null,
           markedBy: a?.markedBy ? userName.get(a.markedBy.toString()) ?? null : null,
           approvedBy: a?.approvedBy ? userName.get(a.approvedBy.toString()) ?? null : null,
           approvedAt: a?.approvedAt ? new Date(a.approvedAt) : null,
@@ -206,6 +210,8 @@ export async function exportAttendanceWorkbook(
           dcAlertDone: str(dc.alertDoneAt), dcBreathResult: str(dc.breathResult), dcBreathAt: str(dc.breathAt),
           dcBreathBy: str(dc.breathBy), dcUploads: typeof dc.uploads === "number" ? dc.uploads : null,
           dcDup: str(dc.dup), dcDepot: yesNo(dc.isDepot),
+          ptOffset: a?.checkInOffsetMinutes ?? null, ptInReason: str(a?.checkInReason),
+          ptOutWorked: a?.earlyCheckOutWorkedMinutes ?? null, ptOutReason: str(a?.earlyCheckOutReason),
         },
       });
     }

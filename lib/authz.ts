@@ -65,9 +65,14 @@ export async function requireProjectAccess(
   slug: string,
   permission?: Permission
 ): Promise<ProjectContext> {
+  // Independent reads run together: against a remote database each one is
+  // a network round trip, and doing them one after another stacked up.
+  const projectQuery = dbConnect().then(() => Project.findOne({ slug: slug.toLowerCase() }));
+  projectQuery.catch(() => {}); // handled below; don't leak an unhandled rejection if auth fails first
+  const matrixQuery = getEffectiveMatrix();
+  matrixQuery.catch(() => {});
   const { session } = await requireUser();
-  await dbConnect();
-  const project = await Project.findOne({ slug: slug.toLowerCase() });
+  const project = await projectQuery;
   if (!project) throw new HttpError(404, "Project not found");
 
   let role: ProjectRole | "ADMIN";
@@ -85,7 +90,7 @@ export async function requireProjectAccess(
   const permissions: Permission[] =
     role === "ADMIN"
       ? [...PERMISSIONS]
-      : (await getEffectiveMatrix()).matrix[role as ProjectRole];
+      : (await matrixQuery).matrix[role as ProjectRole];
   const can = (p: Permission) => permissions.includes(p);
 
   if (permission && !can(permission)) {

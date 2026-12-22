@@ -4,7 +4,7 @@ import { requireAdmin } from "@/lib/authz";
 import { withApi, parseBody, jsonError, clientIp } from "@/lib/api-helpers";
 import { updateRolePermissionsSchema } from "@/lib/validators";
 import { RolePermission } from "@/lib/models";
-import { getEffectiveMatrix } from "@/lib/permissions";
+import { getEffectiveMatrix, clearPermissionCache } from "@/lib/permissions";
 import { PROJECT_ROLES, type ProjectRole } from "@/lib/constants";
 import { logAudit } from "@/lib/audit";
 
@@ -27,6 +27,7 @@ export const PATCH = withApi(async (req: Request) => {
     { $set: { permissions: body.permissions, updatedBy: new Types.ObjectId(session.id) } },
     { upsert: true }
   );
+  clearPermissionCache();
 
   const added = body.permissions.filter((p) => !before.includes(p));
   const removed = before.filter((p) => !body.permissions.includes(p));
@@ -49,6 +50,7 @@ export const DELETE = withApi(async (req: Request) => {
   }
   const role = roleParam as ProjectRole | null;
   await RolePermission.deleteMany(role ? { role } : {});
+  clearPermissionCache();
 
   await logAudit({
     actorId: session.id, actorName: session.name, action: "rbac.reset",
