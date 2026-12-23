@@ -205,7 +205,8 @@ export function OvertimeView({ slug, shift, shiftName }: { slug: string; shift: 
       )}
       <p className="text-xs text-muted-foreground">
         <b>Overtime shift</b> = a day marked OT in the Shift Roster Plan. <b>Day-off work</b> = worked on a scheduled day off or holiday.
-        For both, the whole shift is overtime: check-in → check-out minus break, or the planned shift length if there&apos;s no check-out;
+        For both, the shift&apos;s working hours are overtime — the 1 h meal break is not counted (9 h shift = 8 h overtime): check-in → check-out
+        minus the meal break, or the planned shift length minus the meal break if there&apos;s no check-out;
         counted once the person is marked present, late or half day. <b>Extra time</b> = on a normal shift, only the time beyond the
         planned shift length (e.g. 9 h shift, 11 h worked → 2 h), when it&apos;s 15 min or more. Approved and pending marks are both included.
       </p>

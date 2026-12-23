@@ -9,8 +9,9 @@ import { driverDay } from "./driver-day";
  *
  * Two kinds, both per person-day:
  *  • Overtime shift — a day the Shift Roster Plan marks OT (an extra shift).
- *    All of it is overtime: the hours between check-in and check-out minus
- *    the break, or the planned shift length when there is no check-out.
+ *    All of it is overtime, but only the working hours: check-in → check-out
+ *    minus the meal break, or the planned shift length minus the meal break
+ *    when there is no check-out (9 h shift = 8 h work + 1 h meal → 8 h).
  *    Counted once the person is marked present / late / half day.
  *  • Day-off work — worked on a day that wasn't a scheduled work day (a day
  *    off or holiday in the roster, or the weekly pattern's day off) and not
@@ -22,6 +23,14 @@ import { driverDay } from "./driver-day";
 export const OT_GROUP_OTHER = "__other__";
 const WORKED = new Set(["present", "late", "half_day"]);
 const EXTRA_MIN_THRESHOLD = 15;
+/** Every full shift has a 1-hour unpaid meal break; only working hours count. */
+const MEAL_BREAK_MINUTES = 60;
+/** Shorter stretches than this (e.g. a 4 h half shift) have no meal break. */
+const MEAL_BREAK_AFTER_HOURS = 6;
+/** Working hours in a span: the recorded break, else the standard meal break. */
+const lessMeal = (spanH: number | null, breakMinutes?: number | null) =>
+  spanH == null ? null
+  : Math.max(0, spanH - (breakMinutes ? breakMinutes : spanH > MEAL_BREAK_AFTER_HOURS ? MEAL_BREAK_MINUTES : 0) / 60);
 
 export type OvertimeRow = {
   date: string;
@@ -89,7 +98,8 @@ export async function overtimeReport(project: IProject, from: string, to: string
       const a = markOf.get(`${emp}|${date}`);
       const shift = normalizeShift(a?.shift || p.shift || "");
       const planned = shiftLength(shift);
-      const actual = a?.checkIn && a?.checkOut ? workedHours(a.checkIn, a.checkOut, a.breakMinutes ?? 0) : null;
+      const actual = a?.checkIn && a?.checkOut ? lessMeal(workedHours(a.checkIn, a.checkOut, 0), a.breakMinutes) : null;
+      const work = lessMeal(planned);
       const worked = !!a && WORKED.has(a.status);
       const status = worked ? "Worked"
         : a ? ATTENDANCE_LABELS[a.status as AttendanceStatus] ?? a.status
@@ -98,8 +108,8 @@ export async function overtimeReport(project: IProject, from: string, to: string
         date, employeeId: emp, shift, group: groupOf(shift), type: "Overtime shift", status,
         checkIn: a?.checkIn ?? undefined, checkOut: a?.checkOut ?? undefined,
         plannedMinutes: mins(planned), actualMinutes: mins(actual),
-        overtimeMinutes: worked ? (mins(actual) ?? mins(planned) ?? 0) : 0,
-        basis: !worked ? "Not worked (not counted)" : actual != null ? "Check-in → check-out" : "Planned shift length",
+        overtimeMinutes: worked ? (mins(actual) ?? mins(work) ?? 0) : 0,
+        basis: !worked ? "Not worked (not counted)" : actual != null ? "Check-in → check-out, less meal break" : "Planned shift, less meal break",
         approval: a?.approvalStatus,
       });
     }
@@ -119,13 +129,13 @@ export async function overtimeReport(project: IProject, from: string, to: string
     const emp = patterns.get(String(a.employeeId));
     const scheduledOff = p ? p.kind === "off" || p.kind === "holiday" : !!emp && !driverDay(a.date, emp, null).working;
     if (scheduledOff) {
-      const actual = a.checkIn && a.checkOut ? workedHours(a.checkIn, a.checkOut, a.breakMinutes ?? 0) : null;
+      const actual = a.checkIn && a.checkOut ? lessMeal(workedHours(a.checkIn, a.checkOut, 0), a.breakMinutes) : null;
       drafts.push({
         date: a.date, employeeId: String(a.employeeId), shift, group: groupOf(shift), type: "Day-off work", status: "Worked",
         checkIn: a.checkIn ?? undefined, checkOut: a.checkOut ?? undefined,
         plannedMinutes: mins(planned), actualMinutes: mins(actual),
-        overtimeMinutes: mins(actual) ?? mins(planned) ?? 0,
-        basis: `${p?.kind === "holiday" ? "Holiday" : "Day off"} worked · ${actual != null ? "check-in → check-out" : "planned shift length"}`,
+        overtimeMinutes: mins(actual) ?? mins(lessMeal(planned)) ?? 0,
+        basis: `${p?.kind === "holiday" ? "Holiday" : "Day off"} worked · ${actual != null ? "check-in → check-out" : "planned shift"}, less meal break`,
         approval: a.approvalStatus,
       });
       continue;
