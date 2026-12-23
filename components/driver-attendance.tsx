@@ -22,6 +22,9 @@ export type Mark = {
   breathRequestedAt?: string;
   alertMeter?: string;
   breathalyzerValue?: number;
+  breathResult?: "negative" | "positive";
+  breathAt?: string;
+  breathBy?: string;
 };
 export type Crew = { code: string; people: { name: string; role: string }[] } | null;
 type Send = (action: string, body?: Record<string, unknown>) => Promise<void>;
@@ -306,13 +309,9 @@ export function DriverAttendance({
               <>
                 <p>Alertmeter evidence submitted · {open.alertMeter || "Awaiting review"}</p>
                 {open.breathalyzerValue != null ? (
-                  <p>Breathalyzer reading recorded by staff.</p>
-                ) : open.breathRequestedAt ? (
-                  <p>Breathalyzer requested. See your team lead for the test.</p>
+                  <p>Breathalyzer result recorded by the depot specialist.</p>
                 ) : (
-                  <Button disabled={busy} onClick={() => send("breathRequest", { date: open.date })}>
-                    Request breathalyzer check
-                  </Button>
+                  <p>Go to the depot specialist for your breathalyzer test. Only they can record the result.</p>
                 )}
               </>
             )}

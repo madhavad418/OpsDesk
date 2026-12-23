@@ -257,6 +257,11 @@ export interface IAttendance {
   driverProof?: Types.ObjectId;
   driverProofAt?: Date;
   breathRequestedAt?: Date;
+  /** Breathalyzer done by a Depot Ops specialist in the driver portal's Depot tasks. */
+  breathResult?: "negative" | "positive";
+  breathAt?: Date;
+  breathBy?: string;
+  breathById?: Types.ObjectId;
   /** Alertmeter result as reported by the driver with their photo (staff record the checked result in alertMeter). */
   driverAlertMeter?: "pass" | "fail";
   /** Portal check-in against the shift start: + minutes late, − minutes early. */
@@ -325,6 +330,10 @@ const AttendanceSchema = new Schema<IAttendance>(
     driverProof: Schema.Types.ObjectId,
     driverProofAt: Date,
     breathRequestedAt: Date,
+    breathResult: String,
+    breathAt: Date,
+    breathBy: String,
+    breathById: Schema.Types.ObjectId,
     driverAlertMeter: String,
     checkInOffsetMinutes: Number,
     checkInReason: { type: String, maxlength: 500 },

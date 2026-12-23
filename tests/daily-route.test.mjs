@@ -38,7 +38,8 @@ test("driver proof requires an open mark, own evidence and ordered steps", async
   assert.equal((await post(body)).status, 409);
   assert.equal((await post({ action: "alertProof", date, documentId: oid() })).status, 400);
   assert.equal((await post({ action: "alertProof", date, documentId: employee._id })).status, 200);
-  assert.equal((await post(body)).status, 200);
+  // The Alertmeter photo itself queues the driver for the depot breathalyzer.
+  assert.ok(marks[0].breathRequestedAt);
   assert.equal((await post(body)).status, 409);
   assert.equal(
     (

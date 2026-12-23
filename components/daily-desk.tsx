@@ -420,14 +420,17 @@ export function DailyDesk({
                       </p>
                     )}
                     {mark?.breathRequestedAt && (
-                      <p>
-                        {mark.breathalyzerValue != null ? "Breathalyzer recorded" : "Breathalyzer requested"}
+                      <p className={mark.breathResult === "positive" ? "font-semibold text-red-600" : undefined}>
+                        {mark.breathResult
+                          ? `Breathalyzer ${mark.breathResult === "positive" ? "POSITIVE" : "negative"}${mark.breathBy ? ` · by ${mark.breathBy} (depot)` : ""}${mark.breathAt ? ` · ${new Date(mark.breathAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : ""}`
+                          : mark.breathalyzerValue != null ? "Breathalyzer recorded" : "Waiting for the depot breathalyzer"}
                       </p>
                     )}
                     {mark?.breathRequestedAt &&
                       mark.source === "portal" &&
                       mark.approvalStatus === "pending" &&
                       mark.breathalyzerValue == null &&
+                      !mark.breathResult &&
                       !mark.alertMeter &&
                       r.markSafety && (
                         <form

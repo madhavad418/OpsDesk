@@ -7,7 +7,11 @@ const PUBLIC_PATHS = [
 ];
 /** APIs the driver portal calls with its own session cookie. Each re-checks
  *  that session itself (requireSelf); this only lets the request through. */
-const DRIVER_APIS = [/^\/api\/projects\/[^/]+\/daily$/, /^\/api\/me\/documents$/, /^\/api\/me\/leave$/];
+const DRIVER_APIS = [
+  /^\/api\/projects\/[^/]+\/daily$/, /^\/api\/me\/documents$/, /^\/api\/me\/leave$/,
+  // Depot tasks: the route itself only admits Depot Ops specialists.
+  /^\/api\/projects\/[^/]+\/depot$/,
+];
 
 /** First-line gate: unauthenticated visitors are bounced to /login.
  *  This only checks session-cookie presence for fast redirects — every layout

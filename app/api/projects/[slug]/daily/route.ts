@@ -90,7 +90,7 @@ export const GET = withApi(async (req: Request, ctx: Context) => {
           ...(employeeId ? { employeeId } : {}),
         })
           .select(
-            "employeeId date status checkIn checkOut approvalStatus source shift shiftHours driverProofAt breathRequestedAt alertMeter breathalyzerValue driverAlertMeter checkInOffsetMinutes checkInReason earlyCheckOutWorkedMinutes earlyCheckOutReason" +
+            "employeeId date status checkIn checkOut approvalStatus source shift shiftHours driverProofAt breathRequestedAt breathResult breathAt breathBy alertMeter breathalyzerValue driverAlertMeter checkInOffsetMinutes checkInReason earlyCheckOutWorkedMinutes earlyCheckOutReason" +
               (employee || rights.documents ? " driverProof" : ""),
           )
           .sort({ date: -1 })
@@ -338,6 +338,8 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
         driverProof: { $ne: null },
         breathRequestedAt: { $ne: null },
         breathalyzerValue: null,
+        // A depot specialist's result (a POSITIVE has no reading) is final here.
+        breathResult: null,
         alertMeter: null,
       },
       { $set: { alertMeter: b.alertMeter, breathalyzerValue: b.breathalyzerValue } },
@@ -396,10 +398,11 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
       if (!proof) return jsonError(400, "Upload a new Alertmeter image for this shift.");
       const saved = await Attendance.updateOne(
         { ...filter, driverProof: null },
-        { $set: { driverProof: proof._id, driverProofAt: new Date(), ...(b.alertMeter ? { driverAlertMeter: b.alertMeter } : {}) } },
+        { $set: { driverProof: proof._id, driverProofAt: new Date(), breathRequestedAt: new Date(), ...(b.alertMeter ? { driverAlertMeter: b.alertMeter } : {}) } },
       );
       if (!saved.modifiedCount) return conflict();
     } else {
+      // Kept for old clients only: the Alertmeter photo already queues the driver.
       if (!mark.driverProof) return jsonError(409, "Submit Alertmeter evidence first.");
       const saved = await Attendance.updateOne(
         { ...filter, driverProof: mark.driverProof, breathRequestedAt: null },
@@ -408,7 +411,7 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
       if (!saved.modifiedCount) return conflict();
     }
     await alert(["manage:attendance"], action === "alertProof"
-      ? `📷 ${employee.name} sent the Alertmeter photo · ${b.date}`
+      ? `📷 ${employee.name} sent the Alertmeter photo and is waiting for the breathalyzer · ${b.date}`
       : `🌬️ ${employee.name} is waiting for a breathalyzer test · ${b.date}`);
     return done(
       mark.id,

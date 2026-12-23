@@ -14,6 +14,7 @@ export type Mark = {
   date: string; status: string; checkIn?: string; checkOut?: string; shift?: string; approvalStatus: string;
   source?: string; driverProof?: string; driverProofAt?: string; breathRequestedAt?: string;
   alertMeter?: string; breathalyzerValue?: number; driverAlertMeter?: string;
+  breathResult?: "negative" | "positive"; breathAt?: string; breathBy?: string;
   checkInOffsetMinutes?: number; checkInReason?: string; earlyCheckOutWorkedMinutes?: number; earlyCheckOutReason?: string;
 };
 export type Item = {

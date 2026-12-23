@@ -12,6 +12,9 @@ import {
   UploadProgress, type UploadStage,
 } from "./shared";
 
+import { DepotTasks } from "./depot";
+import { canonicalJobRole } from "@/lib/constants";
+
 const CHRONOMASTER = "https://chronomaster.uc.r.appspot.com/#/";
 const ALERTMETER = "https://play.google.com/store/apps/details?id=com.alertmeter";
 
@@ -121,6 +124,8 @@ export function TodayView({ ctx }: { ctx: Ctx }) {
       </section>
 
       <CheckIn ctx={ctx} today={today} todayDay={todayDay} mark={mark} />
+
+      {canonicalJobRole(data.portal.profile.jobRole ?? "") === "Depot Ops" ? <DepotTasks ctx={ctx} /> : null}
 
       {next ? (
         <button onClick={() => ctx.go("schedule")}
@@ -234,12 +239,11 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
   const portalMark = mark && mark.source === "portal" ? mark : undefined;
   const clocked = !!mark?.checkIn;
   const proof = !!portalMark?.driverProofAt;
-  const breath = !!portalMark?.breathRequestedAt;
   const finished = !!mark?.checkOut;
-  const step = !clocked ? 1 : !proof ? 2 : 3;
+  const step = !clocked ? 1 : 2;
   const [tab, setTab] = useState<number | null>(null);
-  // Steps unlock in order: Alertmeter only after the Chronomaster check-in,
-  // Breathalyzer only after the Alertmeter photo. A locked step never shows.
+  // Alertmeter unlocks after the Chronomaster check-in. The breathalyzer is
+  // done by the depot specialist once the Alertmeter photo is in.
   const shown = Math.min(tab ?? step, step);
   const onLeave = todayDay && ["vacation", "sick", "leave"].includes(todayDay.kind);
   const disabled = !data.native;
@@ -262,9 +266,9 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
         onConfirm={() => setAsk((a) => (a ? { ...a, step: "reason" } : a))}
         onSubmit={(reason) => run("reason", () => punch(ask!.action, ask!.position, reason))} />
       <h2 className="px-1 text-xl font-bold">Daily check-in · {shortDate(today)}</h2>
-      <div className="grid grid-cols-3 gap-2">
-        {["Chronomaster", "Alertmeter", "Breathalyzer"].map((label, i) => {
-          const n = i + 1, done = n < step || (n === 3 && breath), locked = n > step;
+      <div className="grid grid-cols-2 gap-2">
+        {["Chronomaster", "Alertmeter"].map((label, i) => {
+          const n = i + 1, done = n < step || (n === 2 && proof), locked = n > step;
           return (
             <button key={label} onClick={() => setTab(n)} disabled={locked}
               title={locked ? `Complete step ${n - 1} first` : undefined}
@@ -347,7 +351,22 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
               Photo sent{portalMark?.driverAlertMeter ? ` · you reported ${portalMark.driverAlertMeter === "pass" ? "Passed" : "Failed"}` : ""}
               {portalMark?.alertMeter ? ` · staff checked: ${portalMark.alertMeter === "pass" ? "Passed" : "Failed"}` : ""}
             </Done>
-          ) : (
+          ) : null}
+          {proof ? (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm">
+              <Wind className="mt-0.5 size-4 shrink-0 text-primary" />
+              {portalMark?.breathResult === "negative" || (portalMark?.breathalyzerValue === 0 && !portalMark?.breathResult) ? (
+                <span><b className="text-emerald-700 dark:text-emerald-400">Breathalyzer negative</b>
+                  {portalMark?.breathAt ? ` · ${new Date(portalMark.breathAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : ""}
+                  {portalMark?.breathBy ? ` · by ${portalMark.breathBy}` : ""}. You are ready for your shift.</span>
+              ) : portalMark?.breathResult === "positive" ? (
+                <span><b className="text-red-600">Breathalyzer positive.</b> Do not drive. Your Team Lead has been told.</span>
+              ) : (
+                <span>Go to the depot specialist for your <b>breathalyzer test</b>. They check your Alertmeter photo and record the result.</span>
+              )}
+            </div>
+          ) : null}
+          {proof ? null : (
             <>
               <p className="text-sm text-muted-foreground">Do the Alertmeter test and take a photo of the result, showing your name and the time.</p>
               <Button asChild variant="outline" className="mt-3 rounded-full">
@@ -397,29 +416,6 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
                 {busy === "proof" ? "Sending…" : failed ? "Try again" : "Upload photo"}
               </Button>
               {!clocked ? <p className="mt-2 text-xs text-muted-foreground">Do step 1 first.</p> : null}
-            </>
-          )}
-        </div>
-      ) : null}
-
-      {shown === 3 ? (
-        <div className={card}>
-          <StepTitle n={3} title="Breathalyzer" />
-          {portalMark?.breathalyzerValue != null ? (
-            <Done>Result recorded by staff: {portalMark.breathalyzerValue.toFixed(2)}</Done>
-          ) : breath ? (
-            <p className="text-sm">🕒 Requested. A staff member will do your breathalyzer test and record the result.</p>
-          ) : (
-            <>
-              <p className="text-sm text-muted-foreground">Ask for your breathalyzer test. A staff member does the test and records the result.</p>
-              <Button className="mt-3 h-12 w-full rounded-full text-base" disabled={disabled || !proof || !!busy}
-                onClick={() => run("breath", async () => {
-                  await send(ctx, "breathRequest", { date: mark!.date });
-                  await ctx.refresh();
-                }, "Breathalyzer test requested")}>
-                <Wind className="size-5" /> Request breathalyzer test
-              </Button>
-              {!proof ? <p className="mt-2 text-xs text-muted-foreground">Send the Alertmeter photo first.</p> : null}
             </>
           )}
         </div>
