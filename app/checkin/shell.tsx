@@ -15,7 +15,7 @@ export function CheckinCard({ title, subtitle, children }: { title: string; subt
           </div>
         </div>
         <div className="rounded-2xl border bg-card p-6 shadow-sm">{children}</div>
-        <p className="text-center text-xs text-muted-foreground">Staff and managers sign in at <a className="underline" href="/login">the OpsDesk login</a>.</p>
+        <p className="text-center text-xs text-muted-foreground">Staff and managers sign in at <a className="inline-block py-1.5 underline" href="/login">the OpsDesk login</a>.</p>
       </div>
     </main>
   );

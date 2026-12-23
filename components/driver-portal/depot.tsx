@@ -171,8 +171,10 @@ function Breath({ url, ctx, ...pick }: Pick & { url: string; ctx: Ctx }) {
                       Alertmeter photo {r.proofAt}
                       {r.proofOffset != null ? ` · ${r.proofOffset === 0 ? "at shift start" : `${Math.abs(r.proofOffset)} min ${r.proofOffset < 0 ? "before" : "after"} shift start`}` : ""}
                       {r.driverAlertMeter ? ` · ${r.driverAlertMeter === "pass" ? "Passed" : "Failed"}` : ""}
-                      {r.hasPhoto && r.markId ? <> · <button className="font-medium text-foreground underline" onClick={() => setPhoto(r)}>View photo</button></> : null}
                     </span>
+                  ) : null}
+                  {r.proofAt && r.hasPhoto && r.markId ? (
+                    <Button size="sm" variant="outline" className="mt-1.5 h-9 rounded-full" onClick={() => setPhoto(r)}>View photo</Button>
                   ) : null}
                 </div>
               </div>
@@ -182,11 +184,11 @@ function Breath({ url, ctx, ...pick }: Pick & { url: string; ctx: Ctx }) {
                   : r.state === "alert" ? <span className="text-amber-700 dark:text-amber-400">Waiting for Alertmeter</span>
                   : r.state === "ready" ? (
                     <>
-                      <Button size="sm" className="rounded-full bg-emerald-700 hover:bg-emerald-800" disabled={!!busy}
+                      <Button size="sm" className="h-9 rounded-full bg-emerald-700 px-4 hover:bg-emerald-800" disabled={!!busy}
                         onClick={() => post(r.markId!, { action: "breath", id: r.markId, result: "negative" }, `${r.name}: negative`)}>
                         {busy === r.markId ? <Loader2 className="size-4 animate-spin" /> : null} Negative
                       </Button>
-                      <Button size="sm" variant="destructive" className="rounded-full" disabled={!!busy}
+                      <Button size="sm" variant="destructive" className="h-9 rounded-full px-4" disabled={!!busy}
                         onClick={() => {
                           if (!window.confirm(`Record a POSITIVE breathalyzer for ${r.name}? The Team Lead is alerted immediately.`)) return;
                           void post(r.markId!, { action: "breath", id: r.markId, result: "positive" }, `${r.name}: positive, Team Lead alerted`);
@@ -198,8 +200,8 @@ function Breath({ url, ctx, ...pick }: Pick & { url: string; ctx: Ctx }) {
                         {cap(r.breathResult ?? "")} {r.breathAt ?? ""}
                       </span>
                       {!r.locked ? (
-                        <button className="font-medium underline disabled:opacity-50" disabled={!!busy}
-                          onClick={() => post(r.markId!, { action: "undoBreath", id: r.markId }, "Result undone")}>Undo</button>
+                        <Button size="sm" variant="outline" className="h-9 rounded-full" disabled={!!busy}
+                          onClick={() => post(r.markId!, { action: "undoBreath", id: r.markId }, "Result undone")}>Undo</Button>
                       ) : null}
                     </>
                   )}
@@ -423,8 +425,8 @@ function Keys({ url }: { url: string }) {
         <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
         <Input className="h-11 pl-9" placeholder="Key number or plate (e.g. 11117 or S3814BCN)" value={find} onChange={(e) => setFind(e.target.value)} />
       </div>
-      <button className="mt-3 text-sm" onClick={() => setAll((v) => !v)}>
-        {all ? "▼" : "▶"} All keys ({data.keys.length}) · 🚗 {out} with drivers · ✅ {board} on the board · {data.keys.length - out - board} no record
+      <button className="mt-2 py-2 text-left text-sm" aria-expanded={all && !term} onClick={() => { if (term) { setFind(""); setAll(true); } else setAll((v) => !v); }}>
+        {all && !term ? "▼" : "▶"} All keys ({data.keys.length}) · 🚗 {out} with drivers · ✅ {board} on the board · {data.keys.length - out - board} no record
       </button>
       {list.length ? (
         <table className="mt-2 w-full text-sm">

@@ -441,7 +441,7 @@ export default function DocumentsPage({ params }: { params: Promise<{ slug: stri
                       {d.note ? <> · Note: {d.note}</> : null}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button asChild variant="outline" size="sm">
                       <a href={`/api/projects/${slug}/documents/${d.id}`} target="_blank" rel="noreferrer">
                         <Download className="size-3.5" /> View

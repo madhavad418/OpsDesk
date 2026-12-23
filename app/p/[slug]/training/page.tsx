@@ -191,7 +191,7 @@ export default function TrainingPage({ params }: { params: Promise<{ slug: strin
             <GraduationCap className="mt-0.5 size-4 shrink-0" />
             Optional: also require stage sign-offs (with evidence) before someone counts as ready.
           </span>
-          <Button size="sm" variant="outline" className="press-scale shrink-0" onClick={setUp} disabled={setting}>
+          <Button size="sm" variant="outline" className="press-scale h-auto max-w-full shrink whitespace-normal py-1.5 text-left" onClick={setUp} disabled={setting}>
             {setting ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />} Set up Induction LMS · OJT Training · Final Certification
           </Button>
         </Card>

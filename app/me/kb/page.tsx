@@ -34,6 +34,14 @@ export default function KnowledgeBasePage() {
   }, [data, q]);
 
   if (loading && !data) return <PageSkeleton />;
+  if (error && /No employee record/i.test(error))
+    return (
+      <EmptyState
+        icon={BookOpen}
+        title="No employee record linked"
+        description="Your login email is not linked to any project roster yet, so there is no knowledge base to show. Contact your project lead."
+      />
+    );
   if (error) return <LoadError message={error} onRetry={refresh} />;
 
   return (

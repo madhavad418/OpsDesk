@@ -235,7 +235,7 @@ export function DailyDesk({
                 .map(([path, title]) => (
                   <Link
                     key={path}
-                    className="text-primary underline underline-offset-4 mr-2"
+                    className="mr-2 inline-block py-1.5 text-primary underline underline-offset-4"
                     href={base + path}
                   >
                     {title}

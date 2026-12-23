@@ -15,7 +15,7 @@ export default async function DriverAttendance() {
       {!projects.length && (
         <p>
           No active roster is linked to this account.{" "}
-          <Link className="underline" href="/me/support">
+          <Link className="inline-block py-1.5 underline" href="/me/support">
             Contact support
           </Link>
         </p>

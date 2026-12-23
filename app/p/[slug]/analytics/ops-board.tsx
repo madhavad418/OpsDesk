@@ -305,7 +305,7 @@ function BlockerDrawer({ open, onClose, title, blockers, risks, slug, context, n
               <GroupHead n={blockers.filter((b) => b.owner === owner).length} info={<InfoHint title={owner}>
                 <p>Blockers the {owner} team fixes, set by problem type (e.g. compliance → Compliance, vehicles → Fleet). “Fix by” is the start of the affected shift.</p>
               </InfoHint>}>{owner}</GroupHead>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {blockers.filter((b) => b.owner === owner).map((b, i) => (
                   <Link key={i} href={href(b)} onClick={onClose}
                     className="group block rounded-lg border border-l-4 border-l-[#d03b3b] bg-card px-3 py-2 text-xs transition-colors hover:bg-[#d03b3b]/5">
@@ -328,7 +328,7 @@ function BlockerDrawer({ open, onClose, title, blockers, risks, slug, context, n
               <GroupHead n={risks.length} info={<InfoHint title="Risks — not blocking yet">
                 <p>Amber warnings: a compliance or training item lapsing within 7 days of the shift, or attendance still unmarked after it started. Not blocking yet.</p>
               </InfoHint>}>Risks — not blocking yet</GroupHead>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {risks.map((b, i) => (
                   <div key={i} className="rounded-lg border border-l-4 border-l-[#fab219] bg-card px-3 py-2 text-xs">
                     <div className="flex items-start justify-between gap-2">
@@ -344,7 +344,7 @@ function BlockerDrawer({ open, onClose, title, blockers, risks, slug, context, n
           {extra?.items.length ? (
             <div>
               <GroupHead n={extra.items.length}>{extra.title}</GroupHead>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {extra.items.slice(0, 40).map((x, i) => (
                   <Link key={`${x.id}_${i}`} href={x.href} onClick={onClose}
                     className="block rounded-lg border border-l-4 border-l-[#fab219] bg-card px-3 py-2 text-xs transition-colors hover:bg-[#fab219]/10">
@@ -628,7 +628,7 @@ export function OpsBoard({ slug }: { slug: string }) {
           </span>
         </div>
         {attention.length ? (
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {attention.map((a) => (
               <button key={a.key} type="button" onClick={a.go}
                 className={cn("group flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
@@ -752,7 +752,7 @@ export function OpsBoard({ slug }: { slug: string }) {
       </BlurFade>
 
       {/* ---- shift status / next shift / blockers ---- */}
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,0.95fr)_minmax(0,0.6fr)]">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,0.95fr)_minmax(0,0.6fr)]">
         <BlurFade delay={0.03}>
           <Panel info={<p>One row per shift for {when}: people expected vs present and not present, deployable teams and ready cars. Click a shift for everyone on it, their times and why anyone is not working. Reserve = rostered on the shift but on no planned team.</p>} title="Shift Status – Today" icon={Activity}
             action={<span className="text-[10px] text-muted-foreground">Click a shift for details</span>}>
@@ -881,7 +881,7 @@ export function OpsBoard({ slug }: { slug: string }) {
 
       <SectionHead id="dash-people" title="People & leave" hint="Who can be deployed, compliance and upcoming leave" />
       {/* ---- funnel / compliance ---- */}
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)]">
         <BlurFade delay={0.08} className="h-full">
           <Panel info={<p>Headcount from roster to deployable {when}: each bar is the part of the one before that also passes the next test. The % is its share of Active HC; the figure under it is how many dropped out at that step.</p>} title="Staffing Funnel" icon={Users}>
             {/* One hue: these are stages of one population, not separate categories. */}
@@ -1029,7 +1029,7 @@ export function OpsBoard({ slug }: { slug: string }) {
                   ) : null}
                 </div>
 
-                <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
                   {/* ---- left: by shift, per day ---- */}
                   <div className="min-w-0">
                     <div className="mb-1.5 flex items-baseline justify-between">
@@ -1156,7 +1156,7 @@ export function OpsBoard({ slug }: { slug: string }) {
       <SectionHead id="dash-fleet" title="Fleet, training & safety" />
       {/* ---- training / fleet / safety ---- */}
       {/* Panels in a row share one height; an empty one centres its message in that space. */}
-      <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.9fr)]">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.9fr)]">
         <BlurFade delay={0.13} className="h-full">
           <Panel info={<p>By cohort, people who have passed each training stage and how many are production-ready (every stage for their role passed). Roles with no stage count as ready.</p>} title="Training Readiness" icon={GraduationCap}>
             {d.trainingReadiness.controls.length ? (
@@ -1260,7 +1260,7 @@ export function OpsBoard({ slug }: { slug: string }) {
 
       <SectionHead id="dash-delivery" title="Delivery" hint="Last 7 days" />
       {/* ---- delivery / lost hours ---- */}
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <BlurFade delay={0.18} className="h-full">
           <Panel info={<p>Team-shifts planned over the last 7 days against those closed as completed; {when}&rsquo;s count only once closed. A past shift never closed counts as not delivered.</p>} title="Planned vs Delivered Vehicle Shifts" icon={TrendingUp}>
             {d.delivery.tracked ? (
@@ -1313,7 +1313,7 @@ export function OpsBoard({ slug }: { slug: string }) {
 
       <SectionHead id="dash-risks" title="Risks & alerts" hint="What could go wrong next, and what the system flagged" />
       {/* ---- risk / exceptions / alerts ---- */}
-      <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
         <BlurFade delay={0.23} className="h-full">
           <Panel info={<p>What will stop people being deployable soon: compliance expiring within 30 days, leave-cap or role-minimum breaches, licences to renew within 60 days and roles below planned headcount.</p>} title="Workforce Risk (Next 30 Days)" icon={AlertTriangle}>
             <div className="grid grid-cols-2 gap-2 pt-1">

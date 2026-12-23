@@ -99,7 +99,7 @@ export function TodayView({ ctx }: { ctx: Ctx }) {
           )}
           <p className="mt-2 text-xs text-muted-foreground">
             If you cannot come, use{" "}
-            <button className="font-medium text-primary underline" onClick={() => ctx.go("requests")}>Report an issue to your Team Lead</button>.
+            <button className="inline-block py-1.5 font-medium text-primary underline" onClick={() => ctx.go("requests")}>Report an issue to your Team Lead</button>
           </p>
         </section>
       ) : null}
