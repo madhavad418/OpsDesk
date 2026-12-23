@@ -8,6 +8,7 @@ import { logAudit } from "@/lib/audit";
 import { productiveHours, productiveOf, overtimeOf, workedHours } from "@/lib/shift";
 import { syncTeamShiftsFromAttendance } from "@/lib/team-shift-sync";
 import { plannedDays, planRows } from "@/lib/roster-attendance";
+import { portalCheck, type PortalCheck } from "@/lib/portal-check";
 
 export const GET = withApi(
   async (req: Request, ctx: { params: Promise<{ slug: string }> }) => {
@@ -24,14 +25,15 @@ export const GET = withApi(
       ]);
       const emp = new Map(employees.map((e) => [e._id.toString(), e]));
       const userName = new Map(users.map((u) => [u._id.toString(), u.name]));
-      type Person = { employeeId: string; name: string; jobRole?: string; status: string; shift?: string; markedByName?: string; notes?: string };
+      type Person = { employeeId: string; name: string; jobRole?: string; status: string; shift?: string; markedByName?: string; notes?: string; check?: PortalCheck };
+      const tz = project.timezone || "Europe/Madrid";
       const byDate = new Map<string, Person[]>();
       for (const a of pending) {
         const e = emp.get(a.employeeId.toString());
         const list = byDate.get(a.date) ?? [];
         list.push({
           employeeId: a.employeeId.toString(), name: e?.name ?? "Unknown", jobRole: e?.jobRole,
-          status: a.status, shift: a.shift, notes: a.notes,
+          status: a.status, shift: a.shift, notes: a.notes, check: portalCheck(a, tz),
           markedByName: a.markedBy ? userName.get(a.markedBy.toString()) : undefined,
         });
         byDate.set(a.date, list);
@@ -84,6 +86,11 @@ export const GET = withApi(
         dailyCheck: a.dailyCheck,
         approvalStatus: a.approvalStatus,
         source: a.source,
+        checkInOffsetMinutes: a.checkInOffsetMinutes,
+        checkInReason: a.checkInReason,
+        earlyCheckOutWorkedMinutes: a.earlyCheckOutWorkedMinutes,
+        earlyCheckOutReason: a.earlyCheckOutReason,
+        check: portalCheck(a, project.timezone || "Europe/Madrid"),
       })),
     });
   }

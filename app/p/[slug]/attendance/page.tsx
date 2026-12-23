@@ -1,5 +1,7 @@
 "use client";
 
+import { PortalCheckLine } from "@/components/shared/portal-check-line";
+import type { PortalCheck } from "@/lib/portal-check";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, Save, Wand2, Loader2, Download, Clock3, Timer, GraduationCap, ShieldCheck, AlertTriangle, Search, X, ChevronDown, BookOpen, Undo2, FileSpreadsheet, CalendarRange } from "lucide-react";
@@ -146,6 +148,8 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
     attendance: (AttendanceEntry & {
       employeeId: string; approvalStatus?: string; source?: string;
       checkInOffsetMinutes?: number; checkInReason?: string; earlyCheckOutWorkedMinutes?: number; earlyCheckOutReason?: string;
+      /** Every portal check (Chronomaster, Alertmeter, breathalyzer, check-out) and what is missing. */
+      check?: PortalCheck;
     })[];
     /** The Shift Roster Plan for this day (with approved leave laid over it). */
     plan?: ({ employeeId: string; date: string } & PlanDay)[];
@@ -209,19 +213,12 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
     [attendance]
   );
 
-  /** Marks the driver made in the portal (/checkin), with any late, early or
-   *  early-check-out reason they gave. */
-  const portalMarked = useMemo(() => {
-    const fm = (m: number) => { const a = Math.abs(m); return a >= 60 ? `${Math.floor(a / 60)} h ${String(a % 60).padStart(2, "0")} min` : `${a} min`; };
-    return new Map((attendance?.attendance ?? []).filter((a) => a.source === "portal").map((a) => {
-      const lines: string[] = [];
-      if (a.checkInOffsetMinutes != null && a.checkInOffsetMinutes !== 0)
-        lines.push(`Check-in ${a.checkIn ?? ""}: ${fm(a.checkInOffsetMinutes)} ${a.checkInOffsetMinutes > 0 ? "late" : "early"}${a.checkInReason ? ` — “${a.checkInReason}”` : ""}`);
-      if (a.earlyCheckOutReason)
-        lines.push(`Checked out early (${a.checkOut ?? ""}) after ${fm(a.earlyCheckOutWorkedMinutes ?? 0)} — “${a.earlyCheckOutReason}”`);
-      return [a.employeeId, { lines, flagged: !!(a.checkInReason || a.earlyCheckOutReason) }] as const;
-    }));
-  }, [attendance]);
+  /** Marks the driver made in the portal (/checkin): every check, the late,
+   *  early or early-check-out reasons, and what is missing. */
+  const portalMarked = useMemo(
+    () => new Map((attendance?.attendance ?? []).flatMap((a) => (a.source === "portal" && a.check ? [[a.employeeId, a.check] as const] : []))),
+    [attendance]
+  );
 
   const pendingReview = useMemo(() => {
     const s = new Set<string>();
@@ -666,7 +663,7 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
       ) : (
         <>
           {/* date navigator */}
-          <div className="mb-4 flex items-center gap-2">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
             <Button variant="outline" size="icon" aria-label="Previous day" onClick={() => changeDate(shiftDate(date, -1))}>
               <ChevronLeft className="size-4" />
             </Button>
@@ -691,15 +688,15 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
               <p>The day you are viewing{canMark ? " and marking" : ""}. {canMark ? "Changing day discards unsaved edits." : "Future dates can’t be picked."}</p>
             </InfoHint>
             {attFetching ? <Spinner label="Loading attendance…" /> : null}
-                  <div className="ml-auto flex items-center gap-1.5">
+                  <div className="flex w-full items-center gap-1.5 sm:ml-auto sm:w-auto">
                     {/* Fixed widths and an in-box clear button: nothing here
                         changes size while filtering, so the bar never jumps. */}
-                    <label className="relative flex items-center">
+                    <label className="relative flex min-w-0 flex-1 items-center sm:w-52 sm:flex-none">
                       <Search className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
                       <input type="text" value={query} onChange={(ev) => setQuery(ev.target.value)}
                         onKeyDown={(ev) => ev.key === "Escape" && setQuery("")}
                         placeholder="Search name, role or car" aria-label="Search team members"
-                        className="h-8 w-52 rounded-md border bg-background pl-7 pr-7 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />
+                        className="h-8 w-full rounded-md border bg-background pl-7 pr-7 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />
                       {query ? (
                         <button type="button" aria-label="Clear search" onClick={() => setQuery("")}
                           className="absolute right-1.5 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">
@@ -976,7 +973,7 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
                               </div>
                             </div>
 
-                            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                               <StatusBadge status={st?.status ?? "unmarked"} className={dirty ? "ring-2 ring-ring ring-offset-1" : ""} />
                               {planById.size ? <PlanChip plan={planById.get(e.id)} match={matchOf(e.id)} /> : null}
                               {!dirty && autoMarked.has(e.id) ? <AutoMark note={autoMarked.get(e.id)?.note} lines={autoMarked.get(e.id)?.lines} /> : null}
@@ -992,7 +989,8 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
                                   </TooltipTrigger>
                                   <TooltipContent>
                                     <span className="block">Checked in by the driver in the attendance portal</span>
-                                    {portalMarked.get(e.id)!.lines.map((l) => <span key={l} className="mt-1 block max-w-72 text-[11px]">{l}</span>)}
+                                    {portalMarked.get(e.id)!.items.map((l) => <span key={l.label} className="mt-1 block max-w-72 text-[11px]">{l.text}</span>)}
+                                    {portalMarked.get(e.id)!.missing.length ? <span className="mt-1 block text-[11px] font-semibold">Missing: {portalMarked.get(e.id)!.missing.join(", ")}</span> : null}
                                   </TooltipContent>
                                 </Tooltip>
                               ) : null}
@@ -1085,6 +1083,9 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
                                   className="h-[30px] w-40 rounded-md border bg-card px-2 text-xs outline-none placeholder:text-muted-foreground/60 disabled:opacity-50"
                                 />
                               </div>
+                            ) : null}
+                            {!dirty && portalMarked.has(e.id) ? (
+                              <PortalCheckLine check={portalMarked.get(e.id)!} className="basis-full sm:pl-[calc(14rem+0.5rem)]" />
                             ) : null}
                           </div>
                         );

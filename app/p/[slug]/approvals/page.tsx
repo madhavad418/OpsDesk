@@ -20,6 +20,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { fmtDate, titleCase } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { PortalCheckLine } from "@/components/shared/portal-check-line";
+import type { PortalCheck } from "@/lib/portal-check";
 
 interface LeaveRow {
   hrPending?: boolean;
@@ -38,7 +40,7 @@ interface RecordRow {
 }
 interface AttendanceDateGroup {
   date: string; count: number;
-  people: { employeeId: string; name: string; jobRole?: string; status: string; shift?: string; markedByName?: string; notes?: string }[];
+  people: { employeeId: string; name: string; jobRole?: string; status: string; shift?: string; markedByName?: string; notes?: string; check?: PortalCheck }[];
 }
 
 type Kind = "leave" | "document" | "attendance" | "compliance";
@@ -120,11 +122,13 @@ export default function ApprovalsPage({ params }: { params: Promise<{ slug: stri
       const counts = new Map<string, number>();
       for (const p of a.people ?? []) counts.set(p.status, (counts.get(p.status) ?? 0) + 1);
       const markers = [...new Set((a.people ?? []).map((p) => p.markedByName).filter(Boolean))];
+      const flagged = (a.people ?? []).filter((p) => p.check?.flagged).length;
       return {
         kind: "attendance", id: a.date, employeeName: `Attendance · ${fmtDate(a.date)}`,
         label: `${a.count} team member${a.count === 1 ? "" : "s"}`,
         detail: `${[...counts.entries()].map(([s, n]) => `${n} ${titleCase(s.replace("_", " "))}`).join(" · ")}${markers.length ? ` · marked by ${markers.join(", ")}` : ""}`,
         when: a.date, people: a.people,
+        warning: flagged ? `${flagged} driver${flagged === 1 ? " has" : "s have"} a missing check, a failed check or a late/early reason — read the lines below before approving.` : undefined,
       };
     });
     const records: Combined[] = (recData?.records ?? []).map((r) => ({
@@ -413,7 +417,26 @@ export default function ApprovalsPage({ params }: { params: Promise<{ slug: stri
                         ) : null}
                       </div>
                       <div className="mt-0.5 text-xs text-muted-foreground">{row.detail}</div>
-                      {row.people?.length ? (
+                      {row.people?.some((p) => p.check) ? (
+                        <ul className="mt-1.5 space-y-1.5">
+                          {[...row.people].sort((x, y) => Number(!!y.check?.flagged) - Number(!!x.check?.flagged)).map((p) => (
+                            <li key={p.employeeId} className={cn("rounded-md border px-2 py-1 text-[11px]",
+                              p.check?.flagged ? "border-amber-500/40 bg-amber-500/5" : "bg-muted/30")}>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium">{p.name}</span>
+                                <span className={cn("rounded px-1 text-[10px] font-semibold uppercase",
+                                  p.status === "present" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                  : p.status === "absent" ? "bg-destructive/15 text-destructive"
+                                  : "bg-amber-500/15 text-amber-700 dark:text-amber-300")}>{p.status.replace("_", " ")}</span>
+                                {p.shift ? <span className="text-muted-foreground">{p.shift}</span> : null}
+                                {p.notes ? <span className="text-muted-foreground">“{p.notes}”</span> : null}
+                                {!p.check ? <span className="text-muted-foreground">· marked by staff</span> : null}
+                              </div>
+                              {p.check ? <PortalCheckLine check={p.check} className="mt-0.5" /> : null}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : row.people?.length ? (
                         <ul className="mt-1.5 flex flex-wrap gap-1.5">
                           {row.people.map((p) => (
                             <li key={p.employeeId} className="inline-flex items-center gap-1 rounded-md border bg-muted/30 px-2 py-0.5 text-[11px]">
@@ -430,10 +453,12 @@ export default function ApprovalsPage({ params }: { params: Promise<{ slug: stri
                       {row.warning ? (
                         <div className="mt-1 flex items-start gap-1.5 text-xs font-medium text-destructive">
                           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-                          <span>Anomaly: {row.warning}</span>
+                          <span>{row.kind === "attendance" ? row.warning : `Anomaly: ${row.warning}`}</span>
+                          {row.kind === "attendance" ? null : (
                           <InfoHint title="Anomaly" className="mt-0.5">
                             <p>The AI found a problem in the document — e.g. name mismatch, missing or future date, expired, or no result read. Any anomaly holds the check here for a person.</p>
                           </InfoHint>
+                          )}
                         </div>
                       ) : null}
                     </div>
