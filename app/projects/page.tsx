@@ -7,7 +7,7 @@ import { ArrowRight, MapPin, Users } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { dbConnect } from "@/lib/db";
 import { Membership, Project, Employee } from "@/lib/models";
-import { ROLE_LABELS, type ProjectRole } from "@/lib/constants";
+import { ROLE_LABELS, ROLE_LANDING, type ProjectRole } from "@/lib/constants";
 import { MagicCard } from "@/components/ui/magic-card";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Badge } from "@/components/ui/badge";
@@ -79,9 +79,9 @@ export default async function ProjectsPage() {
       <div className="grid gap-4 sm:grid-cols-2">
         {projects.map((p, i) => {
           const role = isAdmin ? "ADMIN" : roleByProject.get(p._id.toString());
-          // Client logins have no dashboard access — land them straight on
-          // the one page they can see instead of a permission error.
-          const landingHref = role === "CLIENT" ? `/p/${p.slug}/document-share` : `/p/${p.slug}/analytics`;
+          // Roles without dashboard access land on a page they can see
+          // instead of a permission error.
+          const landingHref = `/p/${p.slug}/${ROLE_LANDING[role as ProjectRole] ?? "analytics"}`;
           return (
             <BlurFade key={p.slug} delay={0.08 * i}>
               <Link href={landingHref} className="block">

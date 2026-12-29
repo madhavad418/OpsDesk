@@ -7,13 +7,16 @@ import { DocumentModel, Employee } from "@/lib/models";
 import { downloadFromGridFS } from "@/lib/gridfs";
 import { logAudit } from "@/lib/audit";
 
-/** Private download — requires view:documents on the project. */
+/** Private download — requires view:documents on the project, or manage:leave
+ *  for the evidence attached to a leave request. */
 export const GET = withApi(
   async (req: Request, ctx: { params: Promise<{ slug: string; id: string }> }) => {
     const { slug, id } = await ctx.params;
-    const { project, user, role } = await requireProjectAccess(slug, "view:documents");
+    const { project, user, role, can } = await requireProjectAccess(slug);
+    if (!can("view:documents") && !can("manage:leave")) return jsonError(403, "Missing permission: view:documents");
 
     const doc = await DocumentModel.findOne({ _id: id, projectId: project._id });
+    if (!can("view:documents") && doc?.attachedTo !== "leave") return jsonError(403, "Missing permission: view:documents");
     if (!doc) return jsonError(404, "Document not found");
 
     const buffer = await downloadFromGridFS(doc.gridId as Types.ObjectId);

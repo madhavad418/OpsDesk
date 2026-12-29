@@ -41,7 +41,8 @@ export const GET = withApi(
 
     const items: AlertItem[] = [];
     const latest = latestByControlEmployee(records, { approvedOnly: true });
-    for (const c of controls) {
+    // Compliance alerts link to the Compliance page, so only for roles that can open it.
+    for (const c of can("view:compliance") ? controls : []) {
       for (const e of employees) {
         if (!controlApplies(c, e)) continue;
         const cell = computeCellStatus(c, latest.get(`${c._id}_${e._id}`), today, {

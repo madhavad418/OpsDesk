@@ -66,7 +66,8 @@ export const GET = withApi(
 export const POST = withApi(
   async (req: Request, ctx: { params: Promise<{ slug: string }> }) => {
     const { slug } = await ctx.params;
-    const { project, user, role, can } = await requireProjectAccess(slug, "manage:compliance");
+    const { project, user, role, can } = await requireProjectAccess(slug);
+    if (!can("manage:compliance") && !can("manage:leave")) return jsonError(403, "Missing permission: manage:compliance");
 
     const form = await req.formData();
     const file = form.get("file");
@@ -76,6 +77,11 @@ export const POST = withApi(
     // "Share with the client now": one step instead of upload → verify → share.
     const share = form.get("shareWithClient") === "1";
     const sharePassword = String(form.get("sharePassword") ?? "");
+
+    // Leave managers may upload one thing: the evidence for a person's leave.
+    if (!can("manage:compliance") && (form.get("purpose") !== "leave" || !employeeId || controlId || share)) {
+      return jsonError(403, "Missing permission: manage:compliance");
+    }
 
     if (!(file instanceof File)) return jsonError(400, "file is required");
     if (!title) return jsonError(400, "title is required");

@@ -4,6 +4,7 @@ import { requireProjectAccess } from "@/lib/authz";
 import { withApi, parseBody, jsonError, clientIp } from "@/lib/api-helpers";
 import { createLeaveSchema } from "@/lib/validators";
 import { LeaveRequest, Employee, LeaveCategory, DocumentModel } from "@/lib/models";
+import { skipsHrReview } from "@/lib/constants";
 import { diffDays } from "@/lib/compliance";
 import { computeLeaveBalance } from "@/lib/leave-balance";
 import { logAudit } from "@/lib/audit";
@@ -11,7 +12,7 @@ import { logAudit } from "@/lib/audit";
 export const GET = withApi(
   async (req: Request, ctx: { params: Promise<{ slug: string }> }) => {
     const { slug } = await ctx.params;
-    const { project } = await requireProjectAccess(slug, "view:leave");
+    const { project, user, role, can } = await requireProjectAccess(slug, "view:leave");
     const url = new URL(req.url);
     const status = url.searchParams.get("status");
 
@@ -26,8 +27,13 @@ export const GET = withApi(
     return NextResponse.json({
       leaves: rows.map((l) => {
         const emp = nameById.get(l.employeeId.toString());
+        const uncleared = !!l.requiresHR && !l.hrBy;
+        const direct = uncleared && skipsHrReview({ id: user.id, role, can },
+          { jobRole: emp?.jobRole, requestedBy: l.requestedBy?.toString() });
         return {
-          id: l._id.toString(), hrPending: !!l.requiresHR && !l.hrBy,
+          id: l._id.toString(),
+          // hrPending = this viewer must wait for HR; noHrReview = they may decide without it.
+          hrPending: uncleared && !direct, noHrReview: direct,
           employeeId: l.employeeId.toString(),
           employeeName: emp?.name ?? "Unknown",
           employeeRole: emp?.jobRole ?? "",

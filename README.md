@@ -23,6 +23,7 @@ seeded from `Team Details (1).xlsx`).
 | Program Head | Full management of their project incl. members, controls, audit |
 | Project Lead | Roster, attendance, leave approval, project settings |
 | Operations Lead | Roster, attendance, leave approval |
+| Fleet Manager | Attendance, Leave and Shift Roster Plan (view and edit) |
 | HR / Compliance | Record checks, verify documents, manage controls, audit |
 | Viewer | Read-only dashboards |
 | Driver | `/me` only — strictly their own record, linked by login email |

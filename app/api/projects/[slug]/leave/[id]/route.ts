@@ -5,6 +5,7 @@ import { requireProjectAccess, HttpError } from "@/lib/authz";
 import { withApi, parseBody, jsonError, clientIp } from "@/lib/api-helpers";
 import { decideLeaveSchema } from "@/lib/validators";
 import { LeaveRequest, Employee, Attendance, DocumentModel } from "@/lib/models";
+import { skipsHrReview } from "@/lib/constants";
 import { addDays } from "@/lib/compliance";
 import { logAudit } from "@/lib/audit";
 
@@ -24,10 +25,12 @@ export const PATCH = withApi(async (req: Request, ctx: { params: Promise<{ slug:
   // Approving requires calling it planned/unplanned, and a supporting
   // document on file — the request flow makes that mandatory now, but an
   // older request may predate that rule, so the approver supplies one here.
+  const withoutHR = body.action === "approve" && !!leave.requiresHR && !leave.hrBy &&
+    skipsHrReview({ id: user.id, role, can }, { jobRole: employee?.jobRole, requestedBy: leave.requestedBy?.toString() });
   if (body.action === "approve" && leave.requiresHR) {
-    if (!leave.hrBy) return jsonError(409, "HR clearance is required in Daily Check");
-    if (!can("review:operations")) return jsonError(403, "Operations review permission required");
-    if (leave.hrBy.toString() === user.id || employee?.email === user.email)
+    if (!leave.hrBy && !withoutHR) return jsonError(409, "HR clearance is required in Daily Check");
+    if (!withoutHR && !can("review:operations")) return jsonError(403, "Operations review permission required");
+    if (leave.hrBy?.toString() === user.id || employee?.email === user.email)
       return jsonError(403, "A different reviewer must approve");
     if (
       await Attendance.exists({
@@ -140,7 +143,7 @@ export const PATCH = withApi(async (req: Request, ctx: { params: Promise<{ slug:
     action: `leave.${body.action}`,
     entity: "leave",
     entityId: leave._id.toString(),
-    summary: `${body.action === "approve" ? `Approved (${body.plannedType})` : body.action === "reject" ? "Rejected" : "Cancelled"} ${employee?.name ?? "employee"}'s ${leave.categoryName ?? (leave.type ? `${leave.type} leave` : "leave")} (${leave.startDate} → ${leave.endDate})`,
+    summary: `${body.action === "approve" ? `Approved (${body.plannedType})` : body.action === "reject" ? "Rejected" : "Cancelled"} ${employee?.name ?? "employee"}'s ${leave.categoryName ?? (leave.type ? `${leave.type} leave` : "leave")} (${leave.startDate} → ${leave.endDate})${withoutHR ? " without HR review" : ""}`,
     ip: clientIp(req),
   });
   return NextResponse.json({ ok: true, status: leave.status });

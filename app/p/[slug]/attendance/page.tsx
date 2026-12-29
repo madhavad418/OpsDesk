@@ -156,8 +156,8 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
   }>(
     `/api/projects/${slug}/attendance?date=${date}`
   );
-  const { data: summary } = useApi<{ role: string; project?: { shiftTemplates?: string[] } }>(`/api/projects/${slug}/summary`);
-  const canMark = summary ? ["ADMIN", "PROGRAM_HEAD", "PROJECT_LEAD", "OPS_LEAD"].includes(summary.role) : false;
+  const { data: summary } = useApi<{ role: string; permissions?: string[]; project?: { shiftTemplates?: string[] } }>(`/api/projects/${slug}/summary`);
+  const canMark = summary ? summary.role === "ADMIN" || !!summary.permissions?.includes("manage:attendance") : false;
 
   const [draft, setDraft] = useState<Record<string, AttendanceEntry>>({});
   const [saving, setSaving] = useState(false);

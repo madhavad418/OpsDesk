@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireProjectAccess, HttpError } from "@/lib/authz";
 import { Employee } from "@/lib/models";
-import { type Permission } from "@/lib/constants";
+import { ROLE_HIDDEN_TABS, type Permission } from "@/lib/constants";
 import { AppShell, type NavItem } from "@/components/shell/app-shell";
 import { ReportTick } from "@/components/shared/report-tick";
 import { auth } from "@/lib/auth";
@@ -66,7 +66,8 @@ export default async function ProjectLayout({
   const hasPermission = (p: Permission | Permission[]) =>
     Array.isArray(p) ? p.some((perm) => can(perm)) : can(p);
 
-  const nav: NavItem[] = NAV_DEF.filter((n) => hasPermission(n.permission)).map((n) => ({
+  const hidden = role === "ADMIN" ? [] : ROLE_HIDDEN_TABS[role] ?? [];
+  const nav: NavItem[] = NAV_DEF.filter((n) => hasPermission(n.permission) && !hidden.includes(n.href)).map((n) => ({
     href: `/p/${project.slug}/${n.href}`,
     label: n.label,
     icon: n.icon,

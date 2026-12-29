@@ -2,6 +2,7 @@ export const PROJECT_ROLES = [
   "PROGRAM_HEAD",
   "PROJECT_LEAD",
   "OPS_LEAD",
+  "FLEET_MANAGER",
   "HR_COMPLIANCE",
   "FINANCE",
   "MIS",
@@ -15,6 +16,7 @@ export const ROLE_LABELS: Record<ProjectRole, string> = {
   PROGRAM_HEAD: "Program Head",
   PROJECT_LEAD: "Project Lead",
   OPS_LEAD: "Operations Lead",
+  FLEET_MANAGER: "Fleet Manager",
   HR_COMPLIANCE: "HR / Compliance",
   FINANCE: "Finance",
   MIS: "MIS",
@@ -41,6 +43,7 @@ export const PERMISSIONS = [
   "autoapprove:attendance",
   "view:leave",
   "manage:leave",
+  "approve:driver-leave", // approve a DRIVER's leave without waiting for HR clearance (see skipsHrReview)
   "manage:leave-categories", // create/edit/deactivate leave categories — separate from manage:leave (approving individual requests)
   "view:compliance",
   "manage:compliance", // record checks, upload evidence
@@ -68,7 +71,8 @@ export type Permission = (typeof PERMISSIONS)[number];
  *  queue for its OWN marks only — grant it in /admin/rbac. Document verification is senior-only for the
  *  same reason: manage:documents is intentionally absent from HR_COMPLIANCE. */
 export const ROLE_PERMISSIONS: Record<ProjectRole, Permission[]> = {
-  PROGRAM_HEAD: [...PERMISSIONS],
+  // Program Heads keep the two-person HR + Operations review for leave.
+  PROGRAM_HEAD: PERMISSIONS.filter((p) => p !== "approve:driver-leave"),
   PROJECT_LEAD: [
     "manage:daily", "review:operations", "archive:daily",
     "view:dashboard", "view:analytics", "view:roster", "manage:roster", "view:attendance",
@@ -80,6 +84,14 @@ export const ROLE_PERMISSIONS: Record<ProjectRole, Permission[]> = {
     "view:dashboard", "view:analytics", "view:roster", "manage:roster", "view:attendance",
     "manage:attendance", "view:leave", "manage:leave", "view:compliance", "export:data",
     "manage:helpdesk",
+  ],
+  // Attendance, Leave and Shift Roster Plan, view and edit (see
+  // ROLE_HIDDEN_TABS). They approve drivers' leave directly; review:operations
+  // lets them approve everyone else's once HR has cleared it. view:dashboard is the base every project page loads from.
+  FLEET_MANAGER: [
+    "view:dashboard", "view:roster", "manage:roster", "view:attendance", "manage:attendance",
+    "view:leave", "manage:leave", "manage:leave-categories", "review:operations",
+    "approve:driver-leave",
   ],
   HR_COMPLIANCE: [
     "manage:daily", "review:hr", "archive:daily",
@@ -103,6 +115,19 @@ export const ROLE_PERMISSIONS: Record<ProjectRole, Permission[]> = {
   // Client login: sees nothing but the Document Share tab, and only documents
   // a senior manager has explicitly flagged sharedWithClient.
   CLIENT: ["view:shared-documents"],
+};
+
+/** Sidebar tabs left out for a role even though its permissions would show
+ *  them: one permission (e.g. view:roster) covers several pages. This only
+ *  tidies the menu; access itself is decided by the permissions above. */
+export const ROLE_HIDDEN_TABS: Partial<Record<ProjectRole, readonly string[]>> = {
+  FLEET_MANAGER: ["planning", "roster", "hiring", "analytics?tab=fleet", "safety", "daily-check", "approvals"],
+};
+
+/** First page a role opens in a project; everyone else starts on the dashboard. */
+export const ROLE_LANDING: Partial<Record<ProjectRole, string>> = {
+  CLIENT: "document-share", // client logins have no dashboard access
+  FLEET_MANAGER: "attendance",
 };
 
 /** present/late/half_day are DERIVED from check-in/check-out times against the
@@ -184,6 +209,17 @@ export function canonicalJobRole(raw: string): string {
   if (alias) return alias;
   const exact = JOB_ROLES.find((r) => r.toLowerCase() === v.toLowerCase());
   return exact ?? v;
+}
+
+/** Whether this reviewer may approve a leave request before HR has cleared it:
+ *  only a driver's, and never one the reviewer filed (that would be one person
+ *  doing both halves). Admins hold every permission but keep the HR step. */
+export function skipsHrReview(
+  reviewer: { id: string; role: ProjectRole | "ADMIN"; can: (p: Permission) => boolean },
+  leave: { jobRole?: string | null; requestedBy?: string | null },
+): boolean {
+  return reviewer.role !== "ADMIN" && reviewer.can("approve:driver-leave")
+    && canonicalJobRole(leave.jobRole ?? "") === "Driver" && leave.requestedBy !== reviewer.id;
 }
 
 export const DOCUMENT_STATUSES = ["pending", "verified", "rejected"] as const;

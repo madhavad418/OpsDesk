@@ -88,6 +88,7 @@ export function LeaveApproveDialog({
         const form = new FormData();
         form.set("file", small);
         form.set("employeeId", target.employeeId);
+        form.set("purpose", "leave");
         form.set("title", `Leave attachment — ${new Date().toISOString().slice(0, 10)}`);
         const up = await apiUpload(`/api/projects/${slug}/documents`, form);
         documentId = up.id as string;

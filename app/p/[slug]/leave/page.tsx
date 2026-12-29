@@ -52,7 +52,7 @@ function HintLabel({ label, htmlFor, className, children }: {
 interface LeaveRow {
   id: string; employeeId: string; employeeName: string; employeeRole: string;
   type?: string; categoryName?: string; startDate: string; endDate: string; days: number;
-  hrPending?: boolean; reason?: string; status: string; decisionNote?: string; documentId?: string;
+  hrPending?: boolean; noHrReview?: boolean; reason?: string; status: string; decisionNote?: string; documentId?: string;
   plannedType?: string; createdAt: string;
 }
 
@@ -61,8 +61,6 @@ interface CategoryRow {
   paidNote: string; durationNote: string; hasAnnualQuota: boolean;
   annualQuotaDays: number | null; operationalNote: string; active: boolean; order: number;
 }
-
-const CAN_MANAGE_CATEGORIES = ["ADMIN", "PROGRAM_HEAD", "PROJECT_LEAD"];
 
 function RequestsTab({ slug }: { slug: string }) {
   const [statusTab, setStatusTab] = useState("pending");
@@ -112,6 +110,7 @@ function RequestsTab({ slug }: { slug: string }) {
       const upForm = new FormData();
       upForm.set("file", small);
       upForm.set("employeeId", form.employeeId);
+      upForm.set("purpose", "leave");
       upForm.set("title", `Leave attachment — ${new Date().toISOString().slice(0, 10)}`);
       const up = await apiUpload(`/api/projects/${slug}/documents`, upForm);
 
@@ -184,6 +183,9 @@ function RequestsTab({ slug }: { slug: string }) {
                       <StatusBadge status={l.status} />
                       {l.plannedType ? (
                         <Badge variant="outline" className="font-normal capitalize">{l.plannedType}</Badge>
+                      ) : null}
+                      {l.status === "pending" && l.noHrReview ? (
+                        <Badge variant="outline" className="font-normal">Not reviewed by HR</Badge>
                       ) : null}
                     </div>
                     <div className="mt-0.5 text-xs text-muted-foreground">
@@ -527,8 +529,9 @@ function CategoriesTab({ slug, canManage }: { slug: string; canManage: boolean }
 export default function LeavePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
   const [tab, setTab] = useState("calendar");
-  const { data: summary } = useApi<{ role: string }>(`/api/projects/${slug}/summary`);
-  const canManageCategories = summary ? CAN_MANAGE_CATEGORIES.includes(summary.role) : false;
+  const { data: summary } = useApi<{ role: string; permissions?: string[] }>(`/api/projects/${slug}/summary`);
+  const can = (p: string) => summary?.role === "ADMIN" || !!summary?.permissions?.includes(p);
+  const canManageCategories = can("manage:leave-categories");
 
   return (
     <div>
@@ -546,7 +549,7 @@ export default function LeavePage({ params }: { params: Promise<{ slug: string }
         </TabsList>
       </Tabs>
       {tab === "calendar"
-        ? <LeaveCalendar slug={slug} canApprove={canManageCategories} />
+        ? <LeaveCalendar slug={slug} canApprove={can("manage:leave")} />
         : tab === "requests"
           ? <RequestsTab slug={slug} />
           : tab === "summary"
