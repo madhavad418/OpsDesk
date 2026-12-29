@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireProjectAccess } from "@/lib/authz";
 import { withApi, jsonError, clientIp } from "@/lib/api-helpers";
-import { DEFAULT_SHIFTS } from "@/lib/roster-store";
-import { sortShifts } from "@/lib/roster-plan";
 import { importRosterWorkbook } from "@/lib/roster-workbook";
 import { logAudit } from "@/lib/audit";
 
@@ -25,15 +23,11 @@ export const POST = withApi(
     if (!file || typeof file === "string") return jsonError(400, "Choose an .xlsx file to import");
     if (file.size > MAX_BYTES) return jsonError(400, "The workbook is larger than 15 MB");
     const group = typeof form.get("group") === "string" ? String(form.get("group")).trim() : "";
-    // Parse with every configured timing (S-codes are global in the client's
-    // workbook), not just the group the manager happened to be looking at.
-    const configured = Object.values(project.rosterPlan?.groups ?? {}).flatMap((g) => g.shifts ?? []);
-    const shifts = configured.length ? sortShifts(configured) : DEFAULT_SHIFTS;
     const buffer = Buffer.from(await file.arrayBuffer());
 
     let result;
     try {
-      result = await importRosterWorkbook(project, buffer, { id: user.id }, { shifts });
+      result = await importRosterWorkbook(project, buffer, { id: user.id });
     } catch (err) {
       return jsonError(400, `Couldn't read the workbook: ${err instanceof Error ? err.message : "unknown error"}`);
     }

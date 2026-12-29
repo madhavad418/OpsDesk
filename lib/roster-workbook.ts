@@ -3,7 +3,7 @@ import { Types } from "mongoose";
 import { Employee, RosterDay, type IProject, type RosterKind } from "./models";
 import { dbConnect } from "./db";
 import { todayStr } from "./compliance";
-import { DEFAULT_SHIFTS, loadRosterContext } from "./roster-store";
+import { DEFAULT_SHIFTS, groupKeyOf, groupSettings, loadRosterContext } from "./roster-store";
 import { cellLabel, parseCellLabel, sortShifts, shiftIndex, dayRange, type RosterCell } from "./roster-plan";
 
 /** Reads and writes the client's "OPERATIONAL FLEET ROSTER" workbook: a name /
@@ -73,7 +73,7 @@ export interface ParsedRosterWorkbook {
  *  specialists work different hours than the drivers); it falls back to the
  *  shared `shifts` when it returns nothing. */
 export interface WorkbookShiftResolver {
-  (info: { type: string; cohort: string; group: string }): string[] | undefined;
+  (info: { name: string; ldap: string; type: string; cohort: string; group: string }): string[] | undefined;
 }
 
 export async function parseRosterWorkbook(
@@ -104,7 +104,7 @@ export async function parseRosterWorkbook(
     const cohort = text(row.getCell(cohortCol).value);
     const type = text(row.getCell(typeCol).value);
     const group = `${type || currentGroup}${cohort ? ` · ${cohort}` : ""}`;
-    const rowShifts = sortShifts(opts.shiftsFor?.({ type, cohort, group }) ?? shifts);
+    const rowShifts = sortShifts(opts.shiftsFor?.({ name, ldap, type, cohort, group }) ?? shifts);
 
     const cells: ParsedRosterCell[] = [];
     for (const { col, date } of dateCols) {
@@ -130,21 +130,29 @@ export async function parseRosterWorkbook(
   };
 }
 
-/** Import a fleet-roster workbook. `shifts` (S1..Sn timings) must be known so
- *  "S2 11:00" maps back to a timing; defaults to the house four shifts.
- *  `shiftsFor` overrides the shifts per row group (e.g. the depot's own hours). */
+/** Import a fleet-roster workbook. An S-code only means something inside a
+ *  group (S1 is 08:00-17:00 for drivers, 07:00-15:30 for the depot), so each
+ *  row is read with the shifts of the matched person's own planning group,
+ *  the same ones the grid and the export use. */
 export async function importRosterWorkbook(
   project: IProject,
   buffer: Buffer,
-  actor: { id: string },
-  opts: { shifts?: string[]; shiftsFor?: WorkbookShiftResolver } = {}
+  actor: { id: string }
 ): Promise<WorkbookImportResult> {
-  const parsed = await parseRosterWorkbook(buffer, opts);
   await dbConnect();
 
   const employees = await Employee.find({ projectId: project._id }).select("name ldap jobRole cohort status").lean();
   const byLdap = new Map(employees.filter((e) => e.ldap).map((e) => [e.ldap!.toLowerCase(), e]));
   const byName = new Map(employees.map((e) => [e.name.toLowerCase(), e]));
+  const personFor = (r: { name: string; ldap: string }) =>
+    (r.ldap && byLdap.get(r.ldap.toLowerCase())) || byName.get(r.name.toLowerCase());
+  const settings = project.rosterPlan ?? {};
+  const parsed = await parseRosterWorkbook(buffer, {
+    shiftsFor: (r) => {
+      const emp = personFor(r);
+      return emp ? groupSettings(groupKeyOf(emp), settings, 0).shifts : undefined;
+    },
+  });
 
   const batchId = `import-${todayStr()}-${Math.random().toString(36).slice(2, 8)}`;
   const rows: ImportRowResult[] = [];
@@ -152,7 +160,7 @@ export async function importRosterWorkbook(
   let matched = 0, daysWritten = 0;
 
   for (const row of parsed.rows) {
-    const emp = (row.ldap && byLdap.get(row.ldap.toLowerCase())) || byName.get(row.name.toLowerCase());
+    const emp = personFor(row);
     if (emp) {
       matched++;
       for (const { date, cell } of row.cells) {
