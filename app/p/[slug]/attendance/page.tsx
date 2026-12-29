@@ -11,7 +11,7 @@ import { Spinner } from "@/components/shared/fetch-progress";
 import { PageHeader } from "@/components/shared/page-header";
 import { InfoHint } from "@/components/shared/info-hint";
 import { LeaveLoadBar } from "@/components/shared/leave-load-bar";
-import { AutoMark, useDailyCheckPull } from "@/components/shared/daily-check";
+import { AutoMark } from "@/components/shared/daily-check";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { StatusBadge } from "@/components/shared/status-badge";
 import {
@@ -156,7 +156,6 @@ export default function AttendancePage({ params }: { params: Promise<{ slug: str
   }>(
     `/api/projects/${slug}/attendance?date=${date}`
   );
-  useDailyCheckPull(slug, () => refresh());
   const { data: summary } = useApi<{ role: string; project?: { shiftTemplates?: string[] } }>(`/api/projects/${slug}/summary`);
   const canMark = summary ? ["ADMIN", "PROGRAM_HEAD", "PROJECT_LEAD", "OPS_LEAD"].includes(summary.role) : false;
 

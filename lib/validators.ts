@@ -549,14 +549,6 @@ export const updateMemberSchema = z.object({
   role: z.enum(PROJECT_ROLES),
 });
 
-/** Settings → Auto attendance. PIN is write-only; leave it out to keep the saved one. */
-export const attendanceSyncSchema = z.object({
-  enabled: z.boolean().optional(),
-  url: z.string().trim().max(300).optional(),
-  ldap: z.string().trim().toLowerCase().max(60).optional(),
-  pin: z.string().trim().regex(/^\d{4,8}$/, "The PIN is 4 to 8 digits").optional(),
-});
-
 /* ---------------------- Shift roster planner ---------------------------- */
 
 const timeRange = z

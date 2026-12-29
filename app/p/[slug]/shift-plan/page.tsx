@@ -9,7 +9,6 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { planVsActual, type PlanDay } from "@/lib/plan-match";
-import { useDailyCheckPull } from "@/components/shared/daily-check";
 import { useApi, apiSend, apiUpload } from "@/hooks/use-api";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSkeleton, LoadError } from "@/components/shared/loading";
@@ -63,9 +62,6 @@ export default function ShiftPlanPage({ params }: { params: Promise<{ slug: stri
     `/api/projects/${slug}/roster?from=${from}&to=${to}`
   );
   const canManage = data?.canManage ?? false;
-  // Opening the plan pulls today's Daily check marks too (same shared
-  // 10-minute throttle as Attendance), so plan vs attendance is current.
-  useDailyCheckPull(slug, () => refresh());
 
   const [tab, setTab] = useState("__all__");
   const [busy, setBusy] = useState<string | null>(null);

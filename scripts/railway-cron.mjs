@@ -4,12 +4,11 @@
 //
 //   node scripts/railway-cron.mjs reports          (hourly:  0 * * * *)
 //   node scripts/railway-cron.mjs reminders        (daily:   0 6 * * *)
-//   node scripts/railway-cron.mjs attendance-sync  (daily:  30 22 * * *)
 //
 // Needs APP_URL (the web service's public URL) and CRON_SECRET (same value as
 // the web service). See docs/deploy-railway.md.
 const job = process.argv[2];
-const allowed = new Set(["reports", "reminders", "attendance-sync"]);
+const allowed = new Set(["reports", "reminders"]);
 if (!allowed.has(job)) {
   console.error(`Usage: node scripts/railway-cron.mjs <${[...allowed].join("|")}>`);
   process.exit(2);

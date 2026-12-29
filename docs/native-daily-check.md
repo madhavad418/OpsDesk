@@ -8,7 +8,7 @@ Open /p/waymo-spain/daily-check for the management workspace or /me for a worker
 2. In /admin/rbac check any customized roles. Existing overrides remain in force. Daily Check adds manage:daily, review:hr, review:operations and archive:daily. Project Lead and Operations Lead handle Operations by default. HR / Compliance handles HR. Program Head and Admin have both capabilities. Assign two distinct reviewers. A project settings manager can configure the depot. Attendance and roster editing retain their existing permissions.
 3. In Daily Check → Depot set the verified latitude, longitude and radius in metres if depot checks are required. Until configured, check-ins work without a location. Use HTTPS. Browser location is a client-reported signal. OpsDesk checks the coordinates on submission and does not retain worker coordinates.
 4. Test a worker check-in, checkout, another worker's access, attendance approval, request replies, HR and Operations clearance, and archive/restore on staging. Verify analytics and the audit log. A clocked span is separate from manager-entered productive hours.
-5. Deploy after validation. Native attendance is the default for every project. For a temporary return to the previous attendance connector set LEGACY_DAILY_CHECK_PROJECTS to a comma-separated list of project slugs and restart the server. This restores the previous connection settings and pauses portal clocking for those projects. It does not roll back new requests or leave approvals.
+5. Deploy after validation. Attendance always comes from the driver portal (/checkin or /me) and staff marks. The previous Google Daily check connector has been removed; marks it already copied stay in place.
 
 ## Workflow
 

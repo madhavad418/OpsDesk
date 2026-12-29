@@ -2,15 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { insideDepot, mayReview, projectClock, broadcast, rosterChange } from "../lib/daily-rules.ts";
 import { deriveAttendanceStatus, workedHours } from "../lib/shift.ts";
-import { nativeMode } from "../lib/native-mode.ts";
 
-test("native is the default even for previously configured projects", () => {
-  delete process.env.LEGACY_DAILY_CHECK_PROJECTS;
-  assert.equal(nativeMode("waymo-spain"), true);
-  process.env.LEGACY_DAILY_CHECK_PROJECTS = "demo, second";
-  assert.equal(nativeMode("second"), false);
-  assert.equal(nativeMode("waymo-spain"), true);
-});
 test("reporting date follows Madrid over midnight and DST", () => {
   assert.deepEqual(projectClock(new Date("2026-12-18T23:00Z"), "Europe/Madrid"), {
     date: "2026-12-19",

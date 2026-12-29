@@ -83,12 +83,6 @@ export interface IProject {
    *  distinct from Random mode, which draws untested PEOPLE for a fresh
    *  test. This audits documents already filed. */
   complianceAudit?: { enabled: boolean; percent: number; weekday: number };
-  /** Auto attendance from the Daily check app (lib/daily-check.ts). PIN and
-   *  session token are stored encrypted (lib/crypto.ts), never returned. */
-  attendanceSync?: {
-    enabled: boolean; url?: string; ldap?: string; pinEnc?: string; tokenEnc?: string;
-    lastRunAt?: Date; lastResult?: Record<string, unknown>; lastError?: string;
-  };
   /** Shift roster plan settings (lib/roster-store.ts): each group's shifts and
    *  daily demand, days the operation is closed, and the managers' standing
    *  requests the planner must keep honouring. */
@@ -144,11 +138,6 @@ const ProjectSchema = new Schema<IProject>(
       enabled: { type: Boolean, default: false },
       percent: { type: Number, default: 20 },
       weekday: { type: Number, default: 1 }, // Monday
-    },
-    attendanceSync: {
-      enabled: { type: Boolean, default: false },
-      url: String, ldap: String, pinEnc: String, tokenEnc: String,
-      lastRunAt: Date, lastResult: Schema.Types.Mixed, lastError: String,
     },
     rosterPlan: { type: Schema.Types.Mixed, default: {} },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },

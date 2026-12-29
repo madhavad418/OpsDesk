@@ -73,7 +73,6 @@ export function DriverAttendance({
   send,
   busy,
   fenced,
-  native,
   tab,
   issue,
 }: {
@@ -84,7 +83,6 @@ export function DriverAttendance({
   send: Send;
   busy: boolean;
   fenced: boolean;
-  native: boolean;
   tab: string;
   issue: () => void;
 }) {
@@ -245,7 +243,7 @@ export function DriverAttendance({
               .join(" · ")}
           </p>
         )}
-        {native && (!mark || open) && (
+        {(!mark || open) && (
           <>
             <ol className="grid gap-2 sm:grid-cols-3">
               {["Chronomaster", "Alertmeter", "Breathalyzer"].map((label, i) => (

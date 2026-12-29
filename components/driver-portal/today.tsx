@@ -246,7 +246,6 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
   // done by the depot specialist once the Alertmeter photo is in.
   const shown = Math.min(tab ?? step, step);
   const onLeave = todayDay && ["vacation", "sick", "leave"].includes(todayDay.kind);
-  const disabled = !data.native;
 
   /** Where the driver is, checked against the depot before a check-in or
    *  check-out. Outside the radius → popup with distance and direction, and
@@ -282,9 +281,7 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
         })}
       </div>
 
-      {disabled ? (
-        <Note tone="info">Check-in here isn&apos;t switched on for your project yet. Keep using your usual Daily check until your Team Lead tells you.</Note>
-      ) : onLeave ? (
+      {onLeave ? (
         <Note tone="warn">You are on leave today. Only check in if your Team Lead asked you to work.</Note>
       ) : todayDay && todayDay.kind !== "work" && !clocked ? (
         <Note tone="warn">You are scheduled off today. Only check in if you are working.</Note>
@@ -310,7 +307,7 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
                 <Button asChild variant="outline" className="rounded-full">
                   <a href={CHRONOMASTER} target="_blank" rel="noreferrer">Open Chronomaster <ExternalLink className="size-3.5" /></a>
                 </Button>
-                <Button className="h-12 w-full rounded-full text-base" disabled={disabled || !!busy}
+                <Button className="h-12 w-full rounded-full text-base" disabled={!!busy}
                   onClick={() => run("in", async () => {
                     setLocNote(null);
                     const where = await position();
@@ -396,7 +393,7 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
                   The photo didn&apos;t go through. Your photo is still selected — press Try again.
                 </p>
               ) : null}
-              <Button className="mt-3 h-12 w-full rounded-full text-base" disabled={disabled || !clocked || !result || !photo || !!busy}
+              <Button className="mt-3 h-12 w-full rounded-full text-base" disabled={!clocked || !result || !photo || !!busy}
                 onClick={async () => {
                   const ok = await run("proof", async () => {
                     try {
@@ -435,7 +432,7 @@ function CheckIn({ ctx, today, todayDay, mark }: { ctx: Ctx; today: string; toda
           ) : (
             <>
               <p className="text-sm text-muted-foreground">When your shift ends, check out here.</p>
-              <Button variant="outline" className="mt-2 h-11 w-full rounded-full" disabled={disabled || !!busy}
+              <Button variant="outline" className="mt-2 h-11 w-full rounded-full" disabled={!!busy}
                 onClick={() => run("out", async () => {
                   const where = await position();
                   if (!where.ok) return false;

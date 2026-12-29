@@ -77,7 +77,6 @@ function setup() {
     "@/lib/daily-rules": rules,
     "@/lib/shift": shift,
     "@/lib/driver-day": calendar,
-    "@/lib/native-mode": { nativeMode: () => true },
     "@/lib/authz": {
       HttpError,
       requireOwnEmployee: async (id) => {

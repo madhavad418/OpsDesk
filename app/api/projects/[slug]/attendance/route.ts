@@ -139,7 +139,7 @@ export const POST = withApi(
           };
       const values: Record<string, unknown> = {
         status: e.status, shift: e.shift, ...clock, notes: e.notes,
-        // Saved by hand: no longer an auto mark, so the Daily check sync leaves it alone.
+        // Saved by hand: no longer a portal or imported mark.
         source: undefined,
         markedBy: new Types.ObjectId(user.id), approvalStatus,
         approvedBy: selfApproves ? new Types.ObjectId(user.id) : undefined,

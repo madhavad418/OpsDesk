@@ -7,10 +7,6 @@
     {
       "path": "/api/cron/reports",
       "schedule": "0 5 * * *"
-    },
-    {
-      "path": "/api/cron/attendance-sync",
-      "schedule": "30 22 * * *"
     }
   ]
 }

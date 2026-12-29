@@ -27,7 +27,7 @@ import { JOB_ROLES, COHORTS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { EmployeeFormDialog, type EmployeeRow } from "./employee-form";
 import { EmployeeSheet } from "./employee-sheet";
-import { AutoMark, useDailyCheckPull } from "@/components/shared/daily-check";
+import { AutoMark } from "@/components/shared/daily-check";
 import { todayLocal } from "../attendance/dates";
 
 /** A column label with its ⓘ beside it. */
@@ -59,12 +59,10 @@ export default function RosterPage({ params }: { params: Promise<{ slug: string 
   );
   const { data: summary } = useApi<Summary>(`/api/projects/${slug}/summary`);
   /** Today's attendance beside each person; "Auto" when it came from Daily check. */
-  const { data: att, refresh: refreshAtt } = useApi<{ attendance: { employeeId: string; status: string; source?: string; notes?: string }[] }>(
+  const { data: att } = useApi<{ attendance: { employeeId: string; status: string; source?: string; notes?: string }[] }>(
     `/api/projects/${slug}/attendance?date=${todayLocal()}`
   );
   const todayAtt = useMemo(() => new Map((att?.attendance ?? []).map((a) => [a.employeeId, a])), [att]);
-  // A pull can also fill missing LDAPs, so the roster itself refreshes too.
-  useDailyCheckPull(slug, () => { refreshAtt(); refresh(); });
 
   const [q, setQ] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -389,7 +387,7 @@ export default function RosterPage({ params }: { params: Promise<{ slug: string 
                     </TableHead>
                     <TableHead className="hidden sm:table-cell">
                       <Hinted label="Today">
-                        <p>Today&apos;s attendance. <b>Auto</b> means it was filled from Daily check (what the team lead marked there); hover it to see who marked it. Blank = not marked yet.</p>
+                        <p>Today&apos;s attendance, from the driver&apos;s own check-in or a mark made by staff. Blank = not checked in or marked yet.</p>
                       </Hinted>
                     </TableHead>
                     <TableHead>

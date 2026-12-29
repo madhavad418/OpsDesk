@@ -19,7 +19,6 @@ Railway's `PORT`). Health check: `GET /api/health`.
    | `APP_ENCRYPTION_KEY` | same value on every server that shares the database |
    | `DRIVER_DEFAULT_PIN` | 6-digit starting PIN for `/checkin` |
    | `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` | reCAPTCHA keys; add the Railway domain to the reCAPTCHA site |
-   | `LEGACY_DAILY_CHECK_PROJECTS` | optional, e.g. `waymo-spain` to keep the Google Daily check sync |
 
    `NEXT_PUBLIC_*` values are baked in at build time: redeploy after changing them.
 3. **Settings → Networking → Generate domain** (or add your own), then set
@@ -38,7 +37,6 @@ which the script does.
 |---|---|---|
 | Scheduled reports | `node scripts/railway-cron.mjs reports` | `0 * * * *` (hourly: sends each report at its hour) |
 | Reminders digest | `node scripts/railway-cron.mjs reminders` | `0 6 * * *` |
-| Daily check sync | `node scripts/railway-cron.mjs attendance-sync` | `30 22 * * *` |
 
 The cron services don't need a build: set their build command to
 `echo skip` if you want faster deploys.
@@ -46,10 +44,8 @@ The cron services don't need a build: set their build command to
 ## 3. After the first deploy
 
 - Sign in at `/login` with an admin account (users live in the database).
-- If the Daily check sync shows "Unsupported state or unable to authenticate
-  data", the encryption key differs from the server that saved the PIN: set
-  the same `APP_ENCRYPTION_KEY` everywhere and re-save the PIN in
-  Settings → Auto attendance.
+- Attendance comes only from the driver login (`/checkin`) and staff marks.
+  Set `DRIVER_DEFAULT_PIN`, or drivers can't make their first sign-in.
 - The database is a standalone MongoDB (no transactions); OpsDesk handles
   this (`lib/atomic.ts`). A replica set is used automatically if available.
 

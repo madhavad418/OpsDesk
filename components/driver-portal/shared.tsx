@@ -37,7 +37,7 @@ export type Portal = {
   profile: { name: string; jobRole: string; shift?: string; ldap?: string };
 };
 export type DailyData = {
-  date: string; marks: Mark[]; items: Item[]; native: boolean; fenced: boolean; portal: Portal;
+  date: string; marks: Mark[]; items: Item[]; fenced: boolean; portal: Portal;
 };
 
 export type Ctx = {

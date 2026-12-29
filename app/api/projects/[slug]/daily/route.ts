@@ -20,7 +20,6 @@ import { topics, broadcast, depotCheck, depotRefusal, mayReview, projectClock, r
 import { notifyStaff } from "@/lib/notify";
 import { deriveAttendanceStatus, workedHours, parseShiftRange } from "@/lib/shift";
 import { syncTeamShiftsFromAttendance } from "@/lib/team-shift-sync";
-import { nativeMode } from "@/lib/native-mode";
 import { runAtomic } from "@/lib/atomic";
 import { portalWeeks, portalMonth, portalTeam, vacationSummary, leaveCategoriesFor, myLeaves, scheduleChanges, acknowledgeSchedule } from "@/lib/driver-portal-data";
 
@@ -194,7 +193,6 @@ export const GET = withApi(async (req: Request, ctx: Context) => {
           })),
         }
       : null,
-    native: nativeMode(project.slug),
     portal,
     depot: rights.settings ? project.depot : undefined,
     fenced: !!project.depot,
@@ -371,7 +369,7 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
     return done(confirmed.id, "Shift confirmed · " + b.date + " · " + day.shift);
   }
   if (action === "alertProof" || action === "breathRequest") {
-    if (!employee || !b.date || !nativeMode(project.slug)) return denied();
+    if (!employee || !b.date) return denied();
     const filter = {
       projectId,
       employeeId: employee._id,
@@ -439,7 +437,7 @@ export const POST = withApi(async (req: Request, ctx: Context) => {
     return done(String(projectId), "Updated depot boundary", "project");
   }
   if (action === "in" || action === "out") {
-    if (!employee || !nativeMode(project.slug)) return denied();
+    if (!employee) return denied();
     const p = b.position;
     if (project.depot) {
       if (!p) return jsonError(400, "Your location is needed to check in. Allow location for this site and try again.");

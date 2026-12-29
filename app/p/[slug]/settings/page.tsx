@@ -2,8 +2,7 @@
 
 import { use, useState } from "react";
 import { toast } from "sonner";
-import { UserPlus, Trash2, Users, Zap, RefreshCw } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
+import { UserPlus, Trash2, Users, Smartphone } from "lucide-react";
 import { useApi, apiSend } from "@/hooks/use-api";
 import { PageHeader } from "@/components/shared/page-header";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -129,9 +128,7 @@ export default function SettingsPage({ params }: { params: Promise<{ slug: strin
       </BlurFade>
 
       <BlurFade delay={0.06}>
-        <AutoAttendanceCard slug={slug}
-          canEdit={summary.role === "ADMIN" || !!summary.permissions?.includes("manage:project")}
-          canRun={summary.role === "ADMIN" || !!summary.permissions?.includes("manage:attendance")} />
+        <AttendanceSourceCard slug={slug} />
       </BlurFade>
 
       <BlurFade delay={0.08}>
@@ -283,158 +280,23 @@ function TeamTemplateCard({ slug, initial }: { slug: string; initial: { role: st
   );
 }
 
-interface SyncStatus {
-  native?: boolean;
-  enabled: boolean; url: string; ldap: string; hasPin: boolean;
-  lastRunAt: string | null; lastError: string | null;
-  lastResult: { from: string; to: string; written: number; keptManual: number; ldapsFilled: number; unmatched: string[] } | null;
-}
-
-/** Auto attendance: team leads mark attendance in Daily check; this pulls it in. */
-function AutoAttendanceCard({ slug, canEdit, canRun }: { slug: string; canEdit: boolean; canRun: boolean }) {
-  const { data, refresh } = useApi<SyncStatus>(`/api/projects/${slug}/attendance-sync`);
-  const [form, setForm] = useState<{ url: string; ldap: string; pin: string } | null>(null);
-  const [busy, setBusy] = useState<"" | "save" | "toggle" | "run">("");
-  if (!data) return null;
-  if (data.native) return <Card><CardHeader><CardTitle>Native attendance</CardTitle></CardHeader>
-    <CardContent>Check-ins and team marks are stored in OpsDesk. External pulls are paused. <a className="underline" href={`/p/${slug}/daily-check`}>Open Daily Check</a></CardContent></Card>;
-  const f = form ?? { url: data.url, ldap: data.ldap, pin: "" };
-
-  async function patch(body: Record<string, unknown>, kind: "save" | "toggle") {
-    setBusy(kind);
-    try {
-      await apiSend(`/api/projects/${slug}/attendance-sync`, "PATCH", body);
-      toast.success(kind === "toggle" ? (body.enabled ? "Auto attendance is on" : "Auto attendance is off") : "Login checked and saved");
-      setForm(null);
-      refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save");
-    } finally { setBusy(""); }
-  }
-  async function runNow() {
-    setBusy("run");
-    try {
-      const r = await apiSend(`/api/projects/${slug}/attendance-sync`, "POST", {}) as { written?: number; unmatched?: string[] };
-      toast.success(`Pulled the last 7 days: ${r.written ?? 0} mark(s) updated`);
-      refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Sync failed");
-      refresh();
-    } finally { setBusy(""); }
-  }
-
-  const r = data.lastResult;
+/** Attendance has one source: what drivers do in the driver portal, plus marks staff make by hand. */
+function AttendanceSourceCard({ slug }: { slug: string }) {
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <Zap className="size-4 text-primary" /> Auto attendance from Daily check
-          <InfoHint title="Auto attendance">
-            <p>When on, attendance the team leads mark in Daily check is copied here: present (with arrival time), absent, alertmeter and breathalyzer results, and days off. It pulls when someone opens Attendance or Roster (at most every 10 minutes) and once every night.</p>
-            <p>People are matched by LDAP, then by name, so small spelling or accent differences are fine. Anything you type here yourself is never overwritten, and editing an auto entry makes it yours. Auto entries show an <b>Auto</b> tag.</p>
-          </InfoHint>
-          <Switch className="ml-auto" checked={data.enabled} disabled={!canEdit || !!busy}
-            aria-label="Auto attendance from Daily check"
-            onCheckedChange={(v) => patch({ enabled: v }, "toggle")} />
+          <Smartphone className="size-4 text-primary" /> Attendance from the driver login
         </CardTitle>
         <CardDescription>
-          {data.enabled ? "On: attendance fills in by itself when it's available in Daily check." : "Off: attendance is only what you mark here."}
+          Check-in, Alertmeter photo and check-out come from each driver&apos;s own login, and the depot specialist records the breathalyzer there. Nothing is pulled from an outside link.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        {canEdit ? (
-          <form className="grid gap-2 sm:grid-cols-[1fr_10rem_8rem_auto] sm:items-end"
-            onSubmit={(e) => { e.preventDefault(); patch({ url: f.url, ldap: f.ldap, ...(f.pin ? { pin: f.pin } : {}) }, "save"); }}>
-            <div className="space-y-1.5"><Label>Daily check link</Label>
-              <Input placeholder="https://script.google.com/macros/s/…/exec" value={f.url}
-                onChange={(e) => setForm({ ...f, url: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>LDAP</Label>
-              <Input value={f.ldap} autoComplete="off" onChange={(e) => setForm({ ...f, ldap: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>PIN</Label>
-              <Input type="password" inputMode="numeric" autoComplete="new-password" value={f.pin}
-                placeholder={data.hasPin ? "saved" : ""} onChange={(e) => setForm({ ...f, pin: e.target.value })} /></div>
-            <Button type="submit" variant="outline" disabled={!form || !!busy}>{busy === "save" ? "Checking…" : "Save login"}</Button>
-          </form>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>Last pull: {data.lastRunAt ? fmtDateTime(data.lastRunAt) : "never"}</span>
-          {r && !data.lastError ? (
-            <span>{r.written} updated · {r.keptManual} manual kept{r.ldapsFilled ? ` · ${r.ldapsFilled} LDAPs filled on the roster` : ""}</span>
-          ) : null}
-          {canRun && data.hasPin ? (
-            <Button size="sm" variant="ghost" className="h-7" onClick={runNow} disabled={!!busy}>
-              <RefreshCw className={`size-3.5 ${busy === "run" ? "animate-spin" : ""}`} /> Sync now
-            </Button>
-          ) : null}
-        </div>
-        {data.lastError ? <p className="text-xs text-destructive">Last pull failed: {data.lastError}</p> : null}
-        {r?.unmatched?.length ? <UnmatchedPeople slug={slug} items={r.unmatched} canLink={canRun} onLinked={refresh} /> : null}
+      <CardContent className="flex flex-wrap gap-4 text-sm">
+        <a className="underline" href="/checkin" target="_blank" rel="noreferrer">Driver login page</a>
+        <a className="underline" href={`/p/${slug}/daily-check`}>Daily Check</a>
+        <a className="underline" href={`/p/${slug}/attendance`}>Attendance</a>
       </CardContent>
     </Card>
-  );
-}
-
-/** People the sync couldn't match. A manager links each one to the right
- *  roster person, which saves their Daily check LDAP on that person, so every
- *  pull after this matches them exactly. Picking someone who already has an
- *  LDAP replaces it: that's also how a wrong automatic match gets corrected. */
-function UnmatchedPeople({ slug, items, canLink, onLinked }: { slug: string; items: string[]; canLink: boolean; onLinked: () => void }) {
-  const { data } = useApi<{ employees: { id: string; name: string; ldap?: string; status: string }[] }>(
-    canLink ? `/api/projects/${slug}/employees` : null
-  );
-  const [pick, setPick] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState("");
-  // People still without an LDAP are the likely matches, so they come first.
-  const people = (data?.employees ?? []).filter((e) => e.status === "active")
-    .sort((a, b) => Number(!!a.ldap) - Number(!!b.ldap) || a.name.localeCompare(b.name));
-
-  async function link(ldap: string) {
-    setBusy(ldap);
-    try {
-      await apiSend(`/api/projects/${slug}/employees/${pick[ldap]}`, "PATCH", { ldap });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't save the LDAP");
-      setBusy("");
-      return;
-    }
-    try {
-      await apiSend(`/api/projects/${slug}/attendance-sync`, "POST", {});
-      toast.success("Linked, and their attendance is pulled in");
-    } catch {
-      toast.success("Linked. Their attendance comes in with the next pull");
-    }
-    setBusy("");
-    onLinked();
-  }
-
-  return (
-    <div className="space-y-2 rounded-lg border border-amber-300/60 bg-amber-50/60 p-3 text-xs dark:border-amber-800/60 dark:bg-amber-950/20">
-      <p className="text-amber-800 dark:text-amber-300">
-        In Daily check but not matched to anyone on the roster, so their attendance was skipped.
-        {canLink ? " Link each one to the right person, or add them to the roster with this LDAP. You can also mark them by hand on Attendance." : ""}
-      </p>
-      {items.map((item) => {
-        const m = item.match(/^(.*) \(([^)]+)\)$/);
-        const name = m?.[1] ?? item, ldap = m?.[2] ?? "";
-        return (
-          <div key={item} className="flex flex-wrap items-center gap-2">
-            <span className="min-w-48 flex-1 font-medium">{name} <span className="font-mono font-normal text-muted-foreground">{ldap}</span></span>
-            {canLink && ldap ? (
-              <>
-                <select aria-label={`Roster person for ${name}`} value={pick[ldap] ?? ""}
-                  onChange={(e) => setPick((p) => ({ ...p, [ldap]: e.target.value }))}
-                  className="h-7 max-w-64 rounded-md border bg-card px-1.5 text-xs">
-                  <option value="">Link to roster person…</option>
-                  {people.map((e) => <option key={e.id} value={e.id}>{e.name}{e.ldap ? ` (LDAP ${e.ldap})` : ""}</option>)}
-                </select>
-                <Button size="sm" variant="outline" className="h-7" disabled={!pick[ldap] || !!busy} onClick={() => link(ldap)}>
-                  {busy === ldap ? "Linking…" : "Link"}
-                </Button>
-              </>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
   );
 }

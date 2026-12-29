@@ -37,7 +37,6 @@ type Row = {
 };
 type Desk = {
   date: string;
-  native: boolean;
   fenced: boolean;
   depot?: { lat: number; lng: number; radius: number };
   rights: Record<string, boolean>;
@@ -193,7 +192,7 @@ export function DailyDesk({
         <header className="flex flex-wrap justify-between items-center gap-3">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {date} · {data.native ? "OpsDesk" : "External sync"}
+              {date} · OpsDesk
             </div>
             <h2 className="text-xl font-bold">{worker ? "My shift" : "Daily Check"}</h2>
           </div>
@@ -271,7 +270,6 @@ export function DailyDesk({
           team={data.team}
           send={send}
           busy={busy}
-          native={data.native}
           fenced={data.fenced}
           issue={() => {
             setKind("Issue");
